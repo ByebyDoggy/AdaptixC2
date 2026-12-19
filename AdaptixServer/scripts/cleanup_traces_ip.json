@@ -1,0 +1,34 @@
+{
+  "id": "cleanup_traces_ip",
+  "name": "痕迹清除（IP 记录清零）",
+  "description": "隐藏行动痕迹，只清操作记录、不动任何进程与持久化：清所有用户的 shell/解释器 history 与 SSH known_hosts；清登录记录 wtmp/btmp/lastlog/faillog/tallylog/utmp；清空 /var/log（auth.log、syslog、secure、messages、nginx、audit、journal 等）、/run/log、/var/adm 下全部文件并 truncate docker 容器 *-json.log；journalctl --rotate + --vacuum-time=1s；dmesg -C；清 ARP 邻居表与 conntrack 表。不留任何 IP 记录（含代理地址）；脚本自身日志不打印 IP。不杀进程，不删 agent payload、mirror 文件、authorized_keys、cron、systemd unit 等持久化产物。--no-net-state 跳过 ARP/conntrack 刷新（conntrack -F 可能让 NAT 连接瞬断，agent 会自动重连）；--no-kmsg 跳过 dmesg -C；--user 额外指定 home（默认扫 /etc/passwd 全部 home）。",
+  "os": ["linux"],
+  "args": [
+    {
+      "name": "--user",
+      "description": "额外清理的用户 home（其他用户 home 仍按 /etc/passwd 全扫）",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "--dry-run",
+      "description": "只打印将要执行的动作，不实际清理",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "--no-net-state",
+      "description": "跳过 ip neigh flush / conntrack -F（避免 NAT 连接瞬断）",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "--no-kmsg",
+      "description": "跳过 dmesg -C（不清内核环）",
+      "required": false,
+      "default": ""
+    }
+  ],
+  "destructive": true,
+  "version": "1.0"
+}
