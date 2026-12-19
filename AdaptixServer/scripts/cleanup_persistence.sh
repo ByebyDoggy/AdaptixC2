@@ -1,34 +1,64 @@
 #!/bin/sh
-# cleanup_persistence.sh — remove the persistence mechanisms installed by
-# persist_linux.sh.
+# cleanup_persistence.sh — remove persistence installed by persist_linux.sh.
 #
-# This script ONLY touches artifacts carrying the "adaptix-persist" marker, so
-# pre-existing SSH keys, cron entries and systemd units on the host are left
-# alone. It never removes execution traces (see cleanup_traces.sh for that).
+# Matches artifacts by the per-agent token written at install time, and also
+# removes the legacy "adaptix-persist" marker so older deployments can be
+# cleaned during the migration window.
 #
 # Usage:
-#   cleanup_persistence.sh [--dry-run] [--user root]
+#   cleanup_persistence.sh [--token TOKEN] [--user NAME] [--name NAME]
+#                          [--payload-dir DIR] [--dry-run] [--legacy]
+#
+# Defaults:
+#   --token     empty: legacy marker cleanup only
+#   --user      current user
+#   --dry-run   print actions without deleting
 
 set -u
 
-MARKER="adaptix-persist"
-CRON_DIR="/etc/cron.d"
-SYSTEMD_DIR="/etc/systemd/system"
-
-DRY_RUN=0
+LEGACY_MARKER="adaptix-persist"
+TOKEN=""
 USER_NAME=""
+NAME=""
+PAYLOAD_DIR=""
+DRY_RUN=0
+LEGACY=1
 
 log()  { printf '[cleanup-persistence] %s\n' "$*"; }
 fail() { printf '[cleanup-persistence] ERROR: %s\n' "$*" >&2; exit 1; }
 
+run() {
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '[cleanup-persistence] DRY-RUN: %s\n' "$*"
+        return 0
+    fi
+    "$@"
+}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run) DRY_RUN=1; shift ;;
-        --user)    USER_NAME="${2:-}"; shift 2 ;;
-        --help|-h) sed -n '2,11p' "$0"; exit 0 ;;
-        *)         fail "unknown argument: $1" ;;
+        --token)       TOKEN="${2:-}"; shift 2 ;;
+        --user)        USER_NAME="${2:-}"; shift 2 ;;
+        --name)        NAME="${2:-}"; shift 2 ;;
+        --payload-dir) PAYLOAD_DIR="${2:-}"; shift 2 ;;
+        --legacy)      LEGACY=1; shift ;;
+        --no-legacy)   LEGACY=0; shift ;;
+        --dry-run)     DRY_RUN=1; shift ;;
+        --help|-h)     sed -n '2,16p' "$0"; exit 0 ;;
+        *)             fail "unknown argument: $1" ;;
     esac
 done
+
+# Remove the uploaded copy from /tmp as soon as it is parsed.
+case "$0" in
+    /tmp/*|/var/tmp/*) rm -f -- "$0" 2>/dev/null || true ;;
+esac
+
+if [ -n "$TOKEN" ]; then
+    TOKEN=$(printf '%s' "$TOKEN" | tr -cd 'A-Za-z0-9._-')
+fi
 
 if [ -z "$USER_NAME" ]; then
     USER_NAME="$(id -un 2>/dev/null || echo root)"
@@ -39,98 +69,330 @@ if [ "$USER_NAME" = "root" ]; then
     HOME_DIR="${HOME:-/root}"
 else
     HOME_DIR="$(getent passwd "$USER_NAME" 2>/dev/null | cut -d: -f6)"
+    if [ -z "$HOME_DIR" ] && [ -r /etc/passwd ]; then
+        HOME_DIR=$(awk -F: -v u="$USER_NAME" '$1==u {print $6}' /etc/passwd 2>/dev/null)
+    fi
     [ -n "$HOME_DIR" ] || fail "cannot resolve home directory for user '$USER_NAME'"
 fi
 
-run() {
+match_file() {
+    [ -f "$1" ] || return 1
+    if [ -n "$TOKEN" ] && grep -qF -- "$TOKEN" "$1" 2>/dev/null; then
+        return 0
+    fi
+    if [ "$LEGACY" -eq 1 ] && grep -qF -- "$LEGACY_MARKER" "$1" 2>/dev/null; then
+        return 0
+    fi
+    return 1
+}
+
+remove_file() {
     if [ "$DRY_RUN" -eq 1 ]; then
-        printf '[cleanup-persistence] DRY-RUN: %s\n' "$*"
+        log "DRY-RUN rm $1"
     else
-        "$@"
+        rm -f -- "$1" && log "removed $1"
     fi
 }
 
-# --- authorized_keys -------------------------------------------------------
-KEYS_FILE="$HOME_DIR/.ssh/authorized_keys"
-if [ -f "$KEYS_FILE" ]; then
-    # Remove only the key lines that carry the marker; unrelated keys stay.
-    TMP_KEYS="$(mktemp 2>/dev/null || echo "")"
-    if [ -n "$TMP_KEYS" ]; then
-        kept=0
-        removed=0
-        while IFS= read -r line || [ -n "$line" ]; do
-            case "$line" in
-                *"$MARKER"*)
-                    removed=$((removed + 1))
-                    ;;
-                *)
-                    printf '%s\n' "$line" >> "$TMP_KEYS"
-                    kept=$((kept + 1))
-                    ;;
-            esac
-        done < "$KEYS_FILE"
+clean_lines_from_file() {
+    _clf=$1
+    [ -f "$_clf" ] || return 0
 
-        if [ "$removed" -gt 0 ]; then
-            run cp "$TMP_KEYS" "$KEYS_FILE"
-            run chmod 600 "$KEYS_FILE"
-            log "removed $removed marked line(s) from $KEYS_FILE (kept $kept)"
-        else
-            log "no marked key lines in $KEYS_FILE"
-        fi
-        rm -f "$TMP_KEYS"
+    _tmp=$(mktemp 2>/dev/null || echo "/tmp/.cleanup.$$")
+    awk -v tok="$TOKEN" -v legacy="$LEGACY_MARKER" -v uselegacy="$LEGACY" '
+        {
+            if (tok != "" && index($0, tok) > 0) next
+            if (uselegacy == 1 && index($0, legacy) > 0) next
+            print
+        }
+    ' "$_clf" > "$_tmp" || { rm -f "$_tmp"; return 0; }
+
+    if cmp -s "$_clf" "$_tmp" 2>/dev/null; then
+        rm -f "$_tmp"
+        return 0
     fi
-else
-    log "no authorized_keys at $KEYS_FILE"
-fi
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "DRY-RUN rewrite $_clf"
+    else
+        cp "$_tmp" "$_clf" || { rm -f "$_tmp"; return 0; }
+        log "rewrote $_clf"
+    fi
+    rm -f "$_tmp"
+}
+
+clean_ssh_rc() {
+    _rc=$1
+    [ -f "$_rc" ] || return 0
+
+    _tmp=$(mktemp 2>/dev/null || echo "/tmp/.cleanup-rc.$$")
+    awk -v tok="$TOKEN" -v legacy="$LEGACY_MARKER" -v uselegacy="$LEGACY" '
+        index($0, "# " tok " begin") {skip=1; next}
+        index($0, "# " tok " end") {skip=0; next}
+        skip {next}
+        uselegacy == 1 && index($0, legacy) {next}
+        {print}
+    ' "$_rc" > "$_tmp" || { rm -f "$_tmp"; return 0; }
+
+    if [ ! -s "$_tmp" ]; then
+        remove_file "$_rc"
+    elif cmp -s "$_rc" "$_tmp" 2>/dev/null; then
+        :
+    else
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "DRY-RUN rewrite $_rc"
+        else
+            cp "$_tmp" "$_rc" || { rm -f "$_tmp"; return 0; }
+            log "rewrote $_rc"
+        fi
+    fi
+    rm -f "$_tmp"
+}
+
+user_systemctl() {
+    _uid=$(id -u "$USER_NAME" 2>/dev/null)
+    [ -n "$_uid" ] || return 1
+    if [ "$(id -u)" -eq 0 ] && [ "$USER_NAME" != "root" ]; then
+        have runuser || return 1
+        runuser -u "$USER_NAME" -- env XDG_RUNTIME_DIR="/run/user/$_uid" systemctl --user "$@"
+    else
+        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$_uid}" systemctl --user "$@"
+    fi
+}
+
+# --- SSH keys and rc -------------------------------------------------------
+clean_lines_from_file "$HOME_DIR/.ssh/authorized_keys"
+clean_ssh_rc "$HOME_DIR/.ssh/rc"
+[ -f /etc/ssh/sshrc ] && clean_ssh_rc /etc/ssh/sshrc
 
 # --- cron ------------------------------------------------------------------
-if [ -d "$CRON_DIR" ]; then
-    for f in "$CRON_DIR"/*; do
-        [ -f "$f" ] || continue
-        if grep -q -- "$MARKER" "$f" 2>/dev/null; then
-            log "removing cron file $f"
-            run rm -f "$f"
-        fi
+if [ -d /etc/cron.d ]; then
+    for _f in /etc/cron.d/*; do
+        [ -f "$_f" ] || continue
+        match_file "$_f" && remove_file "$_f"
     done
-else
-    log "no $CRON_DIR directory"
+fi
+if [ -d /etc/cron.hourly ]; then
+    for _f in /etc/cron.hourly/*; do
+        [ -f "$_f" ] || continue
+        match_file "$_f" && remove_file "$_f"
+    done
 fi
 
-# --- systemd ---------------------------------------------------------------
-if [ -d "$SYSTEMD_DIR" ]; then
-    for f in "$SYSTEMD_DIR"/*.service "$SYSTEMD_DIR"/*.timer; do
-        [ -f "$f" ] || continue
-        if grep -q -- "$MARKER" "$f" 2>/dev/null; then
-            unit="$(basename "$f")"
-            log "removing systemd unit $unit"
-            if command -v systemctl >/dev/null 2>&1; then
-                run systemctl disable --now "$unit"
+if have crontab; then
+    _tmp=$(mktemp 2>/dev/null || echo "/tmp/.cleanup-cron.$$")
+    if [ "$(id -u)" -eq 0 ] && [ "$USER_NAME" != "root" ]; then
+        crontab -u "$USER_NAME" -l 2>/dev/null > "$_tmp" || true
+    else
+        crontab -l 2>/dev/null > "$_tmp" || true
+    fi
+    _before=$(wc -c < "$_tmp" 2>/dev/null || echo 0)
+    awk -v tok="$TOKEN" -v legacy="$LEGACY_MARKER" -v uselegacy="$LEGACY" '
+        {
+            if (tok != "" && index($0, tok) > 0) next
+            if (uselegacy == 1 && index($0, legacy) > 0) next
+            print
+        }
+    ' "$_tmp" > "$_tmp.new" || true
+    _after=$(wc -c < "$_tmp.new" 2>/dev/null || echo 0)
+    if [ "$_before" != "$_after" ]; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "DRY-RUN rewrite user crontab for $USER_NAME"
+        else
+            if [ "$(id -u)" -eq 0 ] && [ "$USER_NAME" != "root" ]; then
+                crontab -u "$USER_NAME" "$_tmp.new" || log "WARN cannot rewrite user crontab"
+            else
+                crontab "$_tmp.new" || log "WARN cannot rewrite user crontab"
             fi
-            run rm -f "$f"
+            log "rewrote user crontab for $USER_NAME"
         fi
-    done
-    if command -v systemctl >/dev/null 2>&1 && [ "$DRY_RUN" -eq 0 ]; then
-        systemctl daemon-reload >/dev/null 2>&1 || true
     fi
-else
-    log "no $SYSTEMD_DIR directory"
+    rm -f "$_tmp" "$_tmp.new"
 fi
 
-# --- launchers -------------------------------------------------------------
-for f in /usr/local/bin/*.run; do
-    [ -f "$f" ] || continue
-    if grep -q -- "$MARKER" "$f" 2>/dev/null; then
-        log "removing launcher $f"
-        run rm -f "$f"
-    fi
+# --- systemd units and generators ------------------------------------------
+for _dir in /etc/systemd/system /usr/local/lib/systemd/system; do
+    [ -d "$_dir" ] || continue
+    for _f in "$_dir"/*; do
+        [ -f "$_f" ] || continue
+        match_file "$_f" || continue
+        case "$_f" in
+            *.service|*.timer)
+                if have systemctl; then
+                    run systemctl disable --now "$(basename "$_f")" 2>/dev/null || true
+                fi
+                ;;
+        esac
+        remove_file "$_f"
+    done
 done
 
-# --- uploaded script payloads ---------------------------------------------
-for f in /tmp/.adaptix-*.sh; do
-    [ -f "$f" ] || continue
-    log "removing uploaded script $f"
-    run rm -f "$f"
+for _dir in /etc/systemd/system-generators /usr/local/lib/systemd/system-generators; do
+    [ -d "$_dir" ] || continue
+    for _f in "$_dir"/*; do
+        [ -f "$_f" ] || continue
+        match_file "$_f" && remove_file "$_f"
+    done
 done
+
+for _dir in /etc/systemd/system /usr/local/lib/systemd/system; do
+    [ -d "$_dir" ] || continue
+    for _f in "$_dir"/*.d/*.conf; do
+        [ -f "$_f" ] || continue
+        match_file "$_f" && remove_file "$_f"
+    done
+done
+
+# --- user systemd ----------------------------------------------------------
+if [ -d "$HOME_DIR/.config/systemd/user" ]; then
+    for _f in "$HOME_DIR/.config/systemd/user"/*; do
+        [ -f "$_f" ] || continue
+        match_file "$_f" || continue
+        case "$_f" in
+            *.service|*.timer)
+                if have systemctl; then
+                    if [ "$DRY_RUN" -eq 1 ]; then
+                        log "DRY-RUN systemctl --user disable --now $(basename "$_f")"
+                    else
+                        user_systemctl disable --now "$(basename "$_f")" 2>/dev/null || true
+                    fi
+                fi
+                ;;
+        esac
+        remove_file "$_f"
+    done
+fi
+
+# --- network / package / logrotate hooks -----------------------------------
+for _dir in /etc/NetworkManager/dispatcher.d /etc/dhcp/dhclient-exit-hooks.d \
+            /etc/network/if-up.d /etc/apt/apt.conf.d /etc/logrotate.d; do
+    [ -d "$_dir" ] || continue
+    for _f in "$_dir"/*; do
+        [ -f "$_f" ] || continue
+        match_file "$_f" && remove_file "$_f"
+    done
+done
+
+# --- payload / launcher / installer / repair ------------------------------
+clean_payload_dir() {
+    _pd=$1
+    [ -d "$_pd" ] || return 0
+
+    # The launcher/installer/repair carry the token; the pinned payload binary
+    # may not. If any file in the dedicated directory matches, the directory is
+    # ours, so remove every file in it and then the directory itself.
+    _ours=0
+    for _f in "$_pd"/*; do
+        [ -f "$_f" ] || continue
+        if match_file "$_f"; then
+            _ours=1
+            break
+        fi
+    done
+    [ "$_ours" -eq 1 ] || return 0
+
+    for _f in "$_pd"/*; do
+        [ -f "$_f" ] || continue
+        remove_file "$_f"
+    done
+    if [ "$DRY_RUN" -eq 0 ]; then
+        rmdir "$_pd" 2>/dev/null || true
+    fi
+}
+
+if [ -n "$PAYLOAD_DIR" ]; then
+    clean_payload_dir "$PAYLOAD_DIR"
+else
+    for _base in /var/lib /usr/lib "$HOME_DIR/.local/lib"; do
+        [ -d "$_base" ] || continue
+        for _pd in "$_base"/*; do
+            [ -d "$_pd" ] || continue
+            case "$_pd" in
+                */systemd|*/apt|*/dbus*|*/python*|*/node_modules) continue ;;
+            esac
+            clean_payload_dir "$_pd"
+        done
+    done
+fi
+
+for _f in /usr/local/bin/*.run; do
+    [ -f "$_f" ] || continue
+    match_file "$_f" && remove_file "$_f"
+done
+
+# --- uploaded script copies (legacy) --------------------------------------
+for _f in /tmp/.adaptix-*.sh /var/tmp/.adaptix-*.sh; do
+    [ -f "$_f" ] || continue
+    remove_file "$_f"
+done
+
+# --- reload systemd --------------------------------------------------------
+if have systemctl && [ "$DRY_RUN" -eq 0 ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+
+# --- sshd config backups (restore options enabled by persist_linux) --------
+SSHD_CFG_OVERRIDE="${PERSIST_SSHD_CONFIG:-}"
+SSHD_PIDFILE_OVERRIDE="${PERSIST_SSHD_PIDFILE:-}"
+SSHD_NO_SYSTEMCTL="${PERSIST_SSHD_NO_SYSTEMCTL:-0}"
+
+clean_sshd_backups() {
+    [ "$(id -u)" -eq 0 ] || return 0
+    [ -n "$TOKEN" ] || return 0
+    _restored=0
+    _sshd_dirs="/etc/ssh /etc/openssh /usr/local/etc/ssh /opt/etc/ssh"
+    if [ -n "$SSHD_CFG_OVERRIDE" ]; then
+        _sshd_dirs="$(dirname "$SSHD_CFG_OVERRIDE") $_sshd_dirs"
+    fi
+    for _d in $_sshd_dirs; do
+        [ -d "$_d" ] || continue
+        for _bf in $(find "$_d" -maxdepth 3 -type f -name "*.pubkey-bak.$TOKEN" 2>/dev/null); do
+            _orig=${_bf%.pubkey-bak.$TOKEN}
+            [ -f "$_orig" ] || continue
+            if [ "$DRY_RUN" -eq 1 ]; then
+                log "DRY-RUN restore $_orig from $_bf"
+            else
+                cat "$_bf" > "$_orig" && log "restored $_orig from backup"
+                rm -f "$_bf"
+            fi
+            _restored=1
+        done
+    done
+    [ "$_restored" -eq 1 ] || return 0
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "DRY-RUN reload sshd"
+        return 0
+    fi
+    if have sshd; then
+        if [ -n "$SSHD_CFG_OVERRIDE" ]; then
+            sshd -t -f "$SSHD_CFG_OVERRIDE" >/dev/null 2>&1 || log "WARN sshd -t fails after restore"
+        else
+            sshd -t >/dev/null 2>&1 || log "WARN sshd -t fails after restore"
+        fi
+    fi
+    if [ "$SSHD_NO_SYSTEMCTL" != "1" ] && have systemctl && [ -d /run/systemd/system ]; then
+        if systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null; then
+            log "sshd reloaded"
+            return 0
+        fi
+    fi
+    for _rf in $SSHD_PIDFILE_OVERRIDE /run/sshd.pid /var/run/sshd.pid; do
+        [ -r "$_rf" ] || continue
+        _rp=$(cat "$_rf" 2>/dev/null)
+        case "$_rp" in
+            ''|*[!0-9]*) continue ;;
+        esac
+        if kill -0 "$_rp" 2>/dev/null && kill -HUP "$_rp" 2>/dev/null; then
+            log "sshd SIGHUP -> pid $_rp"
+            return 0
+        fi
+    done
+    log "WARN could not reload sshd after restore"
+    return 0
+}
+
+clean_sshd_backups
 
 log "cleanup finished"
 exit 0

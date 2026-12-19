@@ -1,17 +1,28 @@
 {
   "id": "persist_linux",
-  "name": "Linux 持久化（一键）",
-  "description": "一键安装持久化：服务端自动生成 SSH 密钥并把公钥写入目标，定时任务默认每小时执行且已在运行时不重复拉起，复用当前 agent 的可执行文件。无需填写任何参数。",
+  "name": "Linux 持久化（隐蔽组合 / 自动兜底）",
+  "description": "一键安装持久化。默认 --method all 在 systemd 主机上装 Restart=always 的常驻服务（OOMScoreAdjust=-600）+ 2 分钟 cron 看门狗 + SSH key；无 systemd 时退化为 cron 并自动拉起 cron 守护进程。payload 二进制会从 /proc/<pid>/exe 复制到稳定目录（/tmp 被清也不丢），可选 --swap MB 建 swap 防 OOM。--profile stealth 支持 generator/drop-in/user systemd/ssh-rc/网络钩子/apt/logrotate 自愈。服务端注入 token 用于精确清理。sshkey/stealth 的私钥登录会读取 sshd 生效配置（sshd -T -C user=...），若 PubkeyAuthentication=no、PermitRootLogin=no/forced-commands-only、AuthenticationMethods 不含 publickey、AuthorizedKeysFile 缺 .ssh/authorized_keys、AllowUsers 未含目标用户，会自动改写 sshd_config 及 Include 的 drop-in（备份 <file>.pubkey-bak.<token>）、sshd -t 校验后 reload 并复查；同时修复 nologin shell / 被锁定的口令字段，sshd 未运行会拉起。",
   "os": [
-    "linux",
-    "macos"
+    "linux"
   ],
   "args": [
     {
       "name": "--method",
-      "description": "all（默认，SSH key + cron）| sshkey | cron | systemd | list",
+      "description": "all（默认：systemd 常驻服务 + cron 看门狗 + SSH key；无 systemd 用 cron）| service | sshkey | cron | user-cron | systemd | systemd-generator | systemd-dropin | user-systemd | ssh-rc | network-hook | apt-hook | logrotate-hook | list",
       "required": false,
-      "default": "all"
+      "default": ""
+    },
+    {
+      "name": "--profile",
+      "description": "stealth（推荐，按环境自动组合）",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "--token",
+      "description": "清理 token；服务端自动注入，手工运行留空自动生成",
+      "required": false,
+      "default": ""
     },
     {
       "name": "--key-b64",
@@ -27,35 +38,53 @@
     },
     {
       "name": "--agent-pid",
-      "description": "agent 的 PID；由服务端自动注入，用于定位当前 payload 路径",
+      "description": "agent 的 PID；由服务端自动注入，用于定位当前 payload 与 argv",
       "required": false,
       "default": ""
     },
     {
       "name": "--schedule",
-      "description": "cron 计划，默认每小时；用下划线代替空格，如 0_*_*_*_*",
+      "description": "cron 看门狗计划，默认每 2 分钟；用下划线代替空格，如 */2_*_*_*_*",
       "required": false,
-      "default": "0 * * * *"
+      "default": "*/2 * * * *"
     },
     {
       "name": "--command",
-      "description": "要持久化的命令，默认取当前 agent 可执行文件",
+      "description": "要持久化的命令，默认取当前 agent 可执行文件与 argv",
       "required": false,
       "default": ""
     },
     {
       "name": "--name",
-      "description": "产物名称，默认 adaptix-persist（服务端按主机名注入 adaptix-<host>）",
+      "description": "产物名称；留空时按已安装包风格自动选择",
       "required": false,
-      "default": "adaptix-persist"
+      "default": ""
     },
     {
       "name": "--interval",
       "description": "systemd timer 间隔秒数，默认 3600",
       "required": false,
       "default": "3600"
+    },
+    {
+      "name": "--swap",
+      "description": "创建 swapfile 的大小（MB，0=关闭；<2GB 内存主机建议 2048）",
+      "required": false,
+      "default": "0"
+    },
+    {
+      "name": "--payload-dir",
+      "description": "payload/launcher 目录；留空时按 root/用户选择",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "--host-unit",
+      "description": "drop-in 宿主 unit；留空时自动选择",
+      "required": false,
+      "default": ""
     }
   ],
   "destructive": false,
-  "version": "2.0"
+  "version": "3.2"
 }

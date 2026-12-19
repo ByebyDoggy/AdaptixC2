@@ -1,12 +1,32 @@
 {
   "id": "cleanup_persistence",
   "name": "清理持久化后门",
-  "description": "移除带 adaptix-persist 标记的 SSH key / cron / systemd 持久化。不会触碰目标上原有的同类配置，也不清理行动痕迹。",
-  "os": ["linux", "macos"],
+  "description": "按 per-agent token 清理持久化产物，并兼容旧标记；不触碰目标上无关配置，也不清理行动痕迹。另会按 token 恢复 persist 改过的 sshd 配置备份（*.pubkey-bak.<token>），sshd -t 校验并 reload。",
+  "os": [
+    "linux"
+  ],
   "args": [
+    {
+      "name": "--token",
+      "description": "安装时注入的 token；服务端自动注入",
+      "required": false,
+      "default": ""
+    },
     {
       "name": "--user",
       "description": "目标用户，默认当前用户",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "--name",
+      "description": "产物名称，可选",
+      "required": false,
+      "default": ""
+    },
+    {
+      "name": "--payload-dir",
+      "description": "payload 目录，可选",
       "required": false,
       "default": ""
     },
@@ -18,5 +38,5 @@
     }
   ],
   "destructive": true,
-  "version": "1.0"
+  "version": "2.1"
 }
