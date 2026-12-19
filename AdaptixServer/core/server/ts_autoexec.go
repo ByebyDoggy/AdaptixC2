@@ -6,6 +6,7 @@ import (
 	"AdaptixServer/core/utils/logs"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -228,8 +229,12 @@ func (ts *Teamserver) runAutoExecRule(a adaptix.AgentData, rule profile.TsAutoEx
 	if rule.Notify != nil {
 		total++
 		if err := ts.sendNotifyRule(a, rule.Notify, rule.ID); err != nil {
-			logs.Error("", fmt.Sprintf("AutoExec [%s] notify failed: %v", a.Id, err))
-			recordFailure(err)
+			if errors.Is(err, errNotifyAlreadySent) {
+				logs.Info("", fmt.Sprintf("AutoExec [%s/%s] notify skipped: machine already notified", a.Id, a.Name))
+			} else {
+				logs.Error("", fmt.Sprintf("AutoExec [%s] notify failed: %v", a.Id, err))
+				recordFailure(err)
+			}
 		} else {
 			logs.Success("", fmt.Sprintf("AutoExec [%s/%s] notify sent", a.Id, a.Name))
 		}

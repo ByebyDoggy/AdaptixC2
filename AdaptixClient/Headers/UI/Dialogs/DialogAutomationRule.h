@@ -27,6 +27,7 @@ Q_OBJECT
     QComboBox*   artexCombo          = nullptr;
     QComboBox*   notifyChannelCombo  = nullptr;
     QComboBox*   notifyTemplateCombo = nullptr;
+    QComboBox*   notifyModeCombo     = nullptr;
     QLabel*      scriptLabel         = nullptr;
     QLabel*      persistLabel        = nullptr;
 

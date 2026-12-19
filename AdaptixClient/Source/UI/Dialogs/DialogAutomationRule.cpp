@@ -106,6 +106,13 @@ void DialogAutomationRule::createUI(const QJsonArray &artexTemplates, const QJso
     const QString notifyTemplateID = rule.value("notify_template_id").toString();
     notifyTemplateCombo->setCurrentIndex(qMax(0, notifyTemplateCombo->findData(notifyTemplateID)));
 
+    notifyModeCombo = new QComboBox(actionsGroup);
+    notifyModeCombo->addItem("仅首次上线通知", "first");
+    notifyModeCombo->addItem("每次上线都通知", "every");
+    notifyModeCombo->setToolTip("首次模式按机器去重：同一台机器反复上线只推送一次；每次模式每次上线都推送。");
+    const QString notifyMode = rule.value("notify_mode").toString();
+    notifyModeCombo->setCurrentIndex(qMax(0, notifyModeCombo->findData(notifyMode.isEmpty() ? "first" : notifyMode)));
+
     scriptLabel = new QLabel(actionsGroup);
     const QString scriptID = rule.value("script").toString();
     const QStringList scriptArgs = rule.value("script_args").toVariant().toStringList();
@@ -126,6 +133,8 @@ void DialogAutomationRule::createUI(const QJsonArray &artexTemplates, const QJso
     actionsLayout->addWidget(notifyChannelCombo, row++, 1);
     actionsLayout->addWidget(new QLabel("通知模板", actionsGroup), row, 0);
     actionsLayout->addWidget(notifyTemplateCombo, row++, 1);
+    actionsLayout->addWidget(new QLabel("通知时机", actionsGroup), row, 0);
+    actionsLayout->addWidget(notifyModeCombo, row++, 1);
     actionsLayout->addWidget(new QLabel("脚本", actionsGroup), row, 0);
     actionsLayout->addWidget(scriptLabel, row++, 1);
     actionsLayout->addWidget(new QLabel("持久化", actionsGroup), row, 0);
@@ -173,6 +182,7 @@ QJsonObject DialogAutomationRule::buildPatch() const
     patch["artex_template_id"]  = artexCombo->currentData().toString();
     patch["notify_channel_id"]  = notifyChannelCombo->currentData().toString();
     patch["notify_template_id"] = notifyTemplateCombo->currentData().toString();
+    patch["notify_mode"]        = notifyModeCombo->currentData().toString();
     return patch;
 }
 

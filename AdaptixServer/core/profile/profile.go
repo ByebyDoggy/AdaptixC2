@@ -304,6 +304,11 @@ func validateAutoExecRules(section string, rules []TsAutoExecRule) []string {
 			messages = append(messages, fmt.Sprintf("'auto_exec.%s[%d].trigger' has unknown value '%s' (allowed: %s)",
 				section, i, rule.Trigger, strings.Join(triggerTimingNames(), ", ")))
 		}
+
+		if rule.Notify != nil && !NotifyModeValid(rule.Notify.Mode) {
+			messages = append(messages, fmt.Sprintf("'auto_exec.%s[%d].notify.mode' has unknown value '%s' (allowed: %s, %s)",
+				section, i, rule.Notify.Mode, NotifyModeFirst, NotifyModeEvery))
+		}
 	}
 
 	return messages

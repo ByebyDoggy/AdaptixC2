@@ -34,6 +34,7 @@ type AutomationRuleView struct {
 	ArtexTemplateID  string            `json:"artex_template_id"`
 	NotifyChannelID  string            `json:"notify_channel_id"`
 	NotifyTemplateID string            `json:"notify_template_id"`
+	NotifyMode       string            `json:"notify_mode"`
 	Script           string            `json:"script"`
 	ScriptArgs       []string          `json:"script_args"`
 	Actions          AutomationActions `json:"actions"`

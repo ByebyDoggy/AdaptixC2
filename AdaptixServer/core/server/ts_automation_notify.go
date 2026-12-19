@@ -2,6 +2,7 @@ package server
 
 import (
 	"AdaptixServer/core/profile"
+	"AdaptixServer/core/utils/logs"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -216,9 +217,38 @@ func truncateRunes(value string, max int) string {
 	return string(runes[:max])
 }
 
+// errNotifyAlreadySent is returned by sendNotifyRule when the first-time-only
+// mode suppresses a delivery because this machine was notified before. Callers
+// treat it as a skip, not a failure.
+var errNotifyAlreadySent = errors.New("notify already sent for this machine")
+
+// notifyMachineKey builds a stable machine identity for the first-time-only
+// notify mode. Agent ids change on every reconnect and one host may hold
+// several sessions at once, so the key is built from host attributes instead
+// of the agent id.
+func notifyMachineKey(agent adaptix.AgentData) string {
+	host := strings.TrimSpace(agent.Computer)
+	if host == "" {
+		host = strings.TrimSpace(agent.InternalIP)
+	}
+	if host == "" {
+		host = agent.Id
+	}
+	return strings.Join([]string{
+		host,
+		strings.TrimSpace(agent.Name),
+		strings.TrimSpace(agent.InternalIP),
+		strings.TrimSpace(agent.ExternalIP),
+	}, "|")
+}
+
 // sendNotifyRule delivers the notification action of a rule. It resolves the
 // effective channel and template (runtime override beats the profile value),
 // renders the message and dispatches it through the channel registry.
+//
+// notify_mode controls repetition: "first" (the default) pushes once per
+// machine and suppresses later onlines of the same host; "every" pushes on
+// every online.
 func (ts *Teamserver) sendNotifyRule(agent adaptix.AgentData, notify *profile.TsAutoExecNotify, ruleID string) error {
 	channelID := ""
 	templateID := ""
@@ -242,6 +272,36 @@ func (ts *Teamserver) sendNotifyRule(agent adaptix.AgentData, notify *profile.Ts
 	}
 	if strings.TrimSpace(channelID) == "" {
 		channelID = NotifyChannelServerChan
+	}
+
+	if ts.AutomationRuleNotifyMode(ruleID) != profile.NotifyModeEvery {
+		dedupKey := "notify:" + ruleID + ":" + notifyMachineKey(agent)
+		autoExecMu.Lock()
+		loadAutoExecStateLocked()
+		_, notified := autoExecState[dedupKey]
+		if !notified {
+			// Reserve the key before sending so two simultaneous onlines of
+			// the same host cannot both push.
+			autoExecState[dedupKey] = time.Now().Unix()
+			saveAutoExecStateLocked()
+		}
+		autoExecMu.Unlock()
+		if notified {
+			logs.Info("", fmt.Sprintf("AutoExec [%s] notify skipped: %s already notified (notify_mode=first)", agent.Id, dedupKey))
+			return errNotifyAlreadySent
+		}
+
+		title, body := ts.buildNotifyMessage(agent, templateID, prefix)
+		if err := ts.sendThroughChannel(channelID, title, body); err != nil {
+			// Delivery failed: release the reservation so the next online retries.
+			autoExecMu.Lock()
+			loadAutoExecStateLocked()
+			delete(autoExecState, dedupKey)
+			saveAutoExecStateLocked()
+			autoExecMu.Unlock()
+			return err
+		}
+		return nil
 	}
 
 	title, body := ts.buildNotifyMessage(agent, templateID, prefix)

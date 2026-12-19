@@ -57,6 +57,10 @@ type TsAutoExecNotify struct {
 
 	// TemplateID selects a global notification template.
 	TemplateID string `yaml:"template_id"`
+
+	// Mode selects when the notification fires: "first" (default) only the
+	// first online of a machine, "every" on every online.
+	Mode string `yaml:"mode"`
 }
 
 // TsAutoExecPersist describes the persistence mechanisms installed on a newly

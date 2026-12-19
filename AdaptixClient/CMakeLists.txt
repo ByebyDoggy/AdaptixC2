@@ -196,6 +196,7 @@ add_executable(AdaptixClient
         Source/Utils/Convert.cpp
         Source/MainAdaptix.cpp
         Source/Client/Storage.cpp
+        Source/Client/UpdateChecker.cpp
         Source/Client/AuthProfile.cpp
         Source/Utils/FileSystem.cpp
         Source/Client/Requestor.cpp

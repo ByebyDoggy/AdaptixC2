@@ -38,6 +38,7 @@ type automationRuleState struct {
 	ArtexTemplateID  string   `json:"artex_template_id,omitempty"`
 	NotifyChannelID  string   `json:"notify_channel_id,omitempty"`
 	NotifyTemplateID string   `json:"notify_template_id,omitempty"`
+	NotifyMode       string   `json:"notify_mode,omitempty"`
 	LastRun          int64    `json:"last_run"`
 	LastStatus       string   `json:"last_status"`
 	LastMessage      string   `json:"last_message"`
@@ -336,7 +337,7 @@ func (ts *Teamserver) SetAutomationRuleOrder(id string, order int) error {
 
 // AutomationRuleUpdate applies a partial rule configuration. Recognised keys:
 // enabled, order, trigger, name, description, delay_seconds, commands,
-// artex_template_id, notify_channel_id, notify_template_id.
+// artex_template_id, notify_channel_id, notify_template_id, notify_mode.
 //
 // Template and channel references are validated against the template store so a
 // rule can never point at something that does not exist.
@@ -460,6 +461,17 @@ func (ts *Teamserver) AutomationRuleUpdate(ruleID string, patch map[string]any) 
 			}
 			state.NotifyTemplateID = value
 
+		case "notify_mode":
+			value, ok := raw.(string)
+			if !ok {
+				return fmt.Errorf("'notify_mode' must be a string")
+			}
+			value = strings.ToLower(strings.TrimSpace(value))
+			if !profile.NotifyModeValid(value) {
+				return fmt.Errorf("unknown notify mode '%s' (allowed: %s, %s)", value, profile.NotifyModeFirst, profile.NotifyModeEvery)
+			}
+			state.NotifyMode = value
+
 		default:
 			return fmt.Errorf("unknown field '%s'", key)
 		}
@@ -515,6 +527,24 @@ func (ts *Teamserver) AutomationRuleArtexTemplateID(id string) string {
 		return rule.Artex.TemplateID
 	}
 	return ""
+}
+
+// AutomationRuleNotifyMode returns the effective notify delivery mode of a
+// rule: runtime override, then the profile notify block, then the default
+// ("first": notify once per machine).
+func (ts *Teamserver) AutomationRuleNotifyMode(id string) string {
+	ts.automationMu.RLock()
+	state := ts.automationStore.Rules[id]
+	ts.automationMu.RUnlock()
+
+	if strings.TrimSpace(state.NotifyMode) != "" {
+		return profile.NormalizeNotifyMode(state.NotifyMode)
+	}
+	rule := ts.autoExecRulesByID()[id]
+	if rule.Notify != nil {
+		return profile.NormalizeNotifyMode(rule.Notify.Mode)
+	}
+	return profile.DefaultNotifyMode
 }
 
 // automationEffectiveRule applies the runtime overrides to a profile rule so
@@ -632,6 +662,14 @@ func (ts *Teamserver) AutomationRulesSnapshot() []profile.AutomationRuleView {
 			notifyChannelID = NotifyChannelServerChan
 		}
 
+		notifyMode := profile.DefaultNotifyMode
+		if rule.Notify != nil {
+			notifyMode = profile.NormalizeNotifyMode(rule.Notify.Mode)
+		}
+		if state.NotifyMode != "" {
+			notifyMode = profile.NormalizeNotifyMode(state.NotifyMode)
+		}
+
 		result = append(result, profile.AutomationRuleView{
 			ID:               rule.ID,
 			Name:             name,
@@ -649,6 +687,7 @@ func (ts *Teamserver) AutomationRulesSnapshot() []profile.AutomationRuleView {
 			ArtexTemplateID:  artexTemplateID,
 			NotifyChannelID:  notifyChannelID,
 			NotifyTemplateID: notifyTemplateID,
+			NotifyMode:       notifyMode,
 			Script:           rule.Script,
 			ScriptArgs:       append([]string(nil), rule.ScriptArgs...),
 			Actions: profile.AutomationActions{
