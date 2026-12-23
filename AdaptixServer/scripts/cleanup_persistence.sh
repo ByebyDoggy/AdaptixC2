@@ -339,6 +339,7 @@ SSHD_NO_SYSTEMCTL="${PERSIST_SSHD_NO_SYSTEMCTL:-0}"
 # PAM backdoor test hooks (mirror persist_linux.sh): PERSIST_PAM_FILE / PERSIST_CHK_DIR
 PAM_SSHD_FILE="${PERSIST_PAM_FILE:-/etc/pam.d/sshd}"
 PAM_CHK_DIR="${PERSIST_CHK_DIR:-/usr/local/lib}"
+BDUSER_STUB="${PERSIST_BDUSER_STUB:-0}"
 
 clean_sshd_backups() {
     [ "$(id -u)" -eq 0 ] || return 0
@@ -459,6 +460,33 @@ clean_pam_backdoor() {
 }
 
 clean_pam_backdoor
+
+# --- backdoor user (fixed name 'admin') --------------------------------------
+# Removes the uid-0 'admin' account only when our token-tagged metadata file
+# marks it as ours; a pre-existing 'admin' account is never touched.
+clean_bduser() {
+    [ "$(id -u)" -eq 0 ] || return 0
+    _bu_meta="$PAM_CHK_DIR/.pambd_user"
+    [ -f "$_bu_meta" ] || return 0
+    match_file "$_bu_meta" || return 0
+    if [ "$BDUSER_STUB" = "1" ]; then
+        userdel() { log "STUB userdel $*"; }
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        log "DRY-RUN remove backdoor user admin + $_bu_meta"
+    else
+        if have userdel; then
+            run userdel "admin" 2>/dev/null \
+                && log "removed backdoor user admin" \
+                || log "WARN userdel admin failed (account already gone?)"
+        fi
+        rm -rf /home/admin 2>/dev/null || true
+        rm -f "$_bu_meta" && log "removed $_bu_meta"
+    fi
+    return 0
+}
+
+clean_bduser
 
 log "cleanup finished"
 exit 0

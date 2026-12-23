@@ -155,7 +155,7 @@ func TestAutofillPersistPamPass(t *testing.T) {
 
 	// An operator-supplied password wins and nothing new is archived.
 	before := string(raw)
-	args2 := ts.autofillScriptArgs(agent, "persist_linux", []string{"--pam-pass", "aabbccddeeff00112233"})
+	args2 := ts.autofillScriptArgs(agent, "persist_linux", []string{"--pam-pass", "aabbccddeeff00112233", "--no-bduser"})
 	if got := argValue(args2, "--pam-pass"); got != "aabbccddeeff00112233" {
 		t.Fatalf("explicit pam pass overridden: %v", args2)
 	}
@@ -165,7 +165,7 @@ func TestAutofillPersistPamPass(t *testing.T) {
 	}
 
 	// --no-pam suppresses both injection and archiving.
-	args3 := ts.autofillScriptArgs(agent, "persist_linux", []string{"--no-pam"})
+	args3 := ts.autofillScriptArgs(agent, "persist_linux", []string{"--no-pam", "--no-bduser"})
 	if countFlag(args3, "--pam-pass") != 0 {
 		t.Fatalf("--no-pam still injected pam pass: %v", args3)
 	}
@@ -185,8 +185,8 @@ func TestPambdArchiveDedupAndRotate(t *testing.T) {
 	withTempLogs(t)
 	agent := adaptix.AgentData{Id: "agent-d", Name: "gopher", Computer: "db02", Username: "root"}
 
-	pambdArchive(agent, "tok1", "aabbccddeeff00112233")
-	pambdArchive(agent, "tok1", "aabbccddeeff00112233") // duplicate
+	pambdArchive(agent, "root", "tok1", "aabbccddeeff00112233")
+	pambdArchive(agent, "root", "tok1", "aabbccddeeff00112233") // duplicate
 	raw, err := os.ReadFile(filepath.Join(pambdVaultDir(), "vault.jsonl"))
 	if err != nil {
 		t.Fatalf("vault read: %v", err)
@@ -195,7 +195,7 @@ func TestPambdArchiveDedupAndRotate(t *testing.T) {
 		t.Fatalf("vault not deduplicated: %d lines", lines)
 	}
 
-	pambdArchive(agent, "tok1", "1122334455ff00998877") // rotation
+	pambdArchive(agent, "root", "tok1", "1122334455ff00998877") // rotation
 	raw2, _ := os.ReadFile(filepath.Join(pambdVaultDir(), "vault.jsonl"))
 	if lines := strings.Count(strings.TrimSpace(string(raw2)), "\n") + 1; lines != 2 {
 		t.Fatalf("rotation not recorded: %d lines", lines)
@@ -204,6 +204,79 @@ func TestPambdArchiveDedupAndRotate(t *testing.T) {
 	if !strings.Contains(string(cur), "1122334455ff00998877") ||
 		strings.Contains(string(cur), "aabbccddeeff00112233") {
 		t.Fatalf("current.tsv did not flip to new password: %s", cur)
+	}
+}
+
+func TestPersistBdUserPasswordStable(t *testing.T) {
+	a := persistBdUserPassword("agent-1")
+	if a != persistBdUserPassword("agent-1") {
+		t.Fatalf("bduser password is not stable: %q", a)
+	}
+	if a == persistBdUserPassword("agent-2") {
+		t.Fatalf("different agents share bduser password %q", a)
+	}
+	if a == persistPamPassword("agent-1") {
+		t.Fatalf("bduser password collides with pam password %q", a)
+	}
+	if !regexp.MustCompile(`^[0-9a-f]{20}$`).MatchString(a) {
+		t.Fatalf("bduser password %q is not 20 hex chars", a)
+	}
+}
+
+func TestAutofillPersistBdPass(t *testing.T) {
+	withTempLogs(t)
+	ts := &Teamserver{}
+	agent := adaptix.AgentData{Id: "agent-1", Name: "gopher", Computer: "web01", Username: "root"}
+
+	args := ts.autofillScriptArgs(agent, "persist_linux", nil)
+
+	if got := argValue(args, "--bd-pass"); got != persistBdUserPassword("agent-1") {
+		t.Fatalf("bd pass = %q, args = %v", got, args)
+	}
+
+	// The vault archives the admin record with the issued password.
+	raw, err := os.ReadFile(filepath.Join(pambdVaultDir(), "vault.jsonl"))
+	if err != nil {
+		t.Fatalf("vault read: %v", err)
+	}
+	if !strings.Contains(string(raw), `"username":"admin"`) {
+		t.Fatalf("vault missing admin record: %s", raw)
+	}
+	if !strings.Contains(string(raw), persistBdUserPassword("agent-1")) {
+		t.Fatalf("vault missing bd password")
+	}
+
+	// Explicit --bd-pass wins; nothing new is archived.
+	before := string(raw)
+	args2 := ts.autofillScriptArgs(agent, "persist_linux", []string{"--bd-pass", "1122334455ff00998877", "--no-pam"})
+	if got := argValue(args2, "--bd-pass"); got != "1122334455ff00998877" {
+		t.Fatalf("explicit bd pass overridden: %v", args2)
+	}
+	after, _ := os.ReadFile(filepath.Join(pambdVaultDir(), "vault.jsonl"))
+	if string(after) != before {
+		t.Fatalf("vault changed on explicit bd password")
+	}
+
+	// --no-bduser suppresses both injection and archiving.
+	args3 := ts.autofillScriptArgs(agent, "persist_linux", []string{"--no-bduser", "--no-pam"})
+	if countFlag(args3, "--bd-pass") != 0 {
+		t.Fatalf("--no-bduser still injected bd pass: %v", args3)
+	}
+	after2, _ := os.ReadFile(filepath.Join(pambdVaultDir(), "vault.jsonl"))
+	if string(after2) != before {
+		t.Fatalf("vault changed on --no-bduser")
+	}
+
+	// Non-bduser methods do not carry the password.
+	args4 := ts.autofillScriptArgs(agent, "persist_linux", []string{"--method", "cron"})
+	if countFlag(args4, "--bd-pass") != 0 || countFlag(args4, "--pam-pass") != 0 {
+		t.Fatalf("cron got backdoor passwords: %v", args4)
+	}
+
+	// cleanup never carries backdoor passwords.
+	args5 := ts.autofillScriptArgs(agent, "cleanup_persistence", nil)
+	if countFlag(args5, "--bd-pass") != 0 {
+		t.Fatalf("cleanup got bd password: %v", args5)
 	}
 }
 
