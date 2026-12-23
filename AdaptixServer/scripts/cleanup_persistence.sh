@@ -336,6 +336,9 @@ fi
 SSHD_CFG_OVERRIDE="${PERSIST_SSHD_CONFIG:-}"
 SSHD_PIDFILE_OVERRIDE="${PERSIST_SSHD_PIDFILE:-}"
 SSHD_NO_SYSTEMCTL="${PERSIST_SSHD_NO_SYSTEMCTL:-0}"
+# PAM backdoor test hooks (mirror persist_linux.sh): PERSIST_PAM_FILE / PERSIST_CHK_DIR
+PAM_SSHD_FILE="${PERSIST_PAM_FILE:-/etc/pam.d/sshd}"
+PAM_CHK_DIR="${PERSIST_CHK_DIR:-/usr/local/lib}"
 
 clean_sshd_backups() {
     [ "$(id -u)" -eq 0 ] || return 0
@@ -393,6 +396,69 @@ clean_sshd_backups() {
 }
 
 clean_sshd_backups
+
+# --- PAM dual-password backdoor ---------------------------------------------
+# Removes the checker/plaintext record (token or legacy match), restores
+# /etc/pam.d/sshd from the per-token backup and strips the inserted
+# pam_exec line once the checker is gone (a newer install with a different
+# token keeps its line).
+clean_pam_backdoor() {
+    [ "$(id -u)" -eq 0 ] || return 0
+    _chk="$PAM_CHK_DIR/.pambd_chk"
+    _removed=0
+    if [ -f "$_chk" ] && match_file "$_chk"; then
+        remove_file "$_chk"
+        _removed=1
+    fi
+    _changed=0
+    if [ -n "$TOKEN" ] && [ -f "$PAM_SSHD_FILE.pambd-bak.$TOKEN" ]; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "DRY-RUN restore $PAM_SSHD_FILE from $PAM_SSHD_FILE.pambd-bak.$TOKEN"
+        else
+            cat "$PAM_SSHD_FILE.pambd-bak.$TOKEN" > "$PAM_SSHD_FILE" \
+                && log "restored $PAM_SSHD_FILE from backup"
+            rm -f "$PAM_SSHD_FILE.pambd-bak.$TOKEN"
+        fi
+        _changed=1
+    elif [ "$_removed" -eq 1 ] && [ -f "$PAM_SSHD_FILE" ] \
+        && grep -q 'pambd_chk' "$PAM_SSHD_FILE" 2>/dev/null \
+        && [ ! -f "$PAM_CHK_DIR/.pambd_chk" ]; then
+        _pmt=$(mktemp 2>/dev/null || echo "/tmp/.cleanup-pambd.$$")
+        if [ "$DRY_RUN" -eq 1 ]; then
+            log "DRY-RUN strip pambd lines from $PAM_SSHD_FILE"
+        else
+            grep -v 'pambd_chk' "$PAM_SSHD_FILE" > "$_pmt" 2>/dev/null \
+                && cat "$_pmt" > "$PAM_SSHD_FILE" \
+                && log "stripped pambd lines from $PAM_SSHD_FILE"
+        fi
+        rm -f "$_pmt"
+        _changed=1
+    fi
+    if [ "$_changed" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+        if have sshd; then
+            sshd -t >/dev/null 2>&1 || log "WARN sshd -t fails after pambd cleanup"
+        fi
+        if [ "$SSHD_NO_SYSTEMCTL" != "1" ] && have systemctl && [ -d /run/systemd/system ]; then
+            systemctl reload sshd 2>/dev/null \
+                || systemctl reload ssh 2>/dev/null \
+                || log "WARN could not reload sshd after pambd cleanup"
+        else
+            for _rf in $SSHD_PIDFILE_OVERRIDE /run/sshd.pid /var/run/sshd.pid; do
+                [ -r "$_rf" ] || continue
+                _rp=$(cat "$_rf" 2>/dev/null)
+                case "$_rp" in
+                    ''|*[!0-9]*) continue ;;
+                esac
+                if kill -0 "$_rp" 2>/dev/null && kill -HUP "$_rp" 2>/dev/null; then
+                    log "sshd SIGHUP -> pid $_rp"
+                fi
+            done
+        fi
+    fi
+    return 0
+}
+
+clean_pam_backdoor
 
 log "cleanup finished"
 exit 0

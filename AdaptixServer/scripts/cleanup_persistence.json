@@ -1,7 +1,7 @@
 {
   "id": "cleanup_persistence",
   "name": "清理持久化后门",
-  "description": "按 per-agent token 清理持久化产物，并兼容旧标记；不触碰目标上无关配置，也不清理行动痕迹。另会按 token 恢复 persist 改过的 sshd 配置备份（*.pubkey-bak.<token>），sshd -t 校验并 reload。",
+  "description": "按 per-agent token 清理持久化产物，并兼容旧标记；不触碰目标上无关配置，也不清理行动痕迹。另会按 token 恢复 persist 改过的 sshd 配置备份（*.pubkey-bak.<token>），sshd -t 校验并 reload。同时清理 PAM 双密码后门：删除校验器（/usr/local/lib/.pambd_chk）、按 token 还原 /etc/pam.d/sshd.pambd-bak.<token>，校验器已删时兜底剥离 pam_exec 行并 reload sshd。服务端金库（pambd-issue）的记录不在目标机清理范围内。",
   "os": [
     "linux"
   ],
@@ -38,5 +38,5 @@
     }
   ],
   "destructive": true,
-  "version": "2.1"
+  "version": "2.2"
 }
