@@ -476,7 +476,9 @@ clean_bduser() {
         log "DRY-RUN remove backdoor user admin + $_bu_meta"
     else
         if have userdel; then
-            run userdel "admin" 2>/dev/null \
+            # uid-0 clones always have root-owned processes running, so plain
+            # userdel refuses ("currently used by process") — force it.
+            run userdel -f "admin" 2>/dev/null \
                 && log "removed backdoor user admin" \
                 || log "WARN userdel admin failed (account already gone?)"
         fi
