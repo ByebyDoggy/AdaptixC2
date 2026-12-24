@@ -1562,9 +1562,9 @@ EOF
 #!/bin/sh
 # $TOKEN
 if command -v setsid >/dev/null 2>&1; then
-    setsid "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    setsid env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 else
-    nohup "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    nohup env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 fi
 exit 0
 EOF
@@ -1659,9 +1659,9 @@ do_ssh_rc() {
     _block="# $TOKEN begin
 if [ -x \"$LAUNCHER\" ]; then
     if command -v setsid >/dev/null 2>&1; then
-        setsid \"$LAUNCHER\" >/dev/null 2>&1 </dev/null &
+        setsid env -u LDHIDE_BYPASS \"$LAUNCHER\" >/dev/null 2>&1 </dev/null &
     else
-        nohup \"$LAUNCHER\" >/dev/null 2>&1 </dev/null &
+        nohup env -u LDHIDE_BYPASS \"$LAUNCHER\" >/dev/null 2>&1 </dev/null &
     fi
 fi
 # $TOKEN end"
@@ -1705,9 +1705,9 @@ do_network_hook() {
 # $TOKEN
 [ "\$2" = "up" ] || [ "\$2" = "dhcp4-change" ] || exit 0
 if command -v setsid >/dev/null 2>&1; then
-    setsid "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    setsid env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 else
-    nohup "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    nohup env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 fi
 exit 0
 EOF
@@ -1718,9 +1718,9 @@ EOF
 # $TOKEN
 case "\$reason" in BOUND|RENEW|REBIND) ;; *) exit 0 ;; esac
 if command -v setsid >/dev/null 2>&1; then
-    setsid "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    setsid env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 else
-    nohup "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    nohup env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 fi
 exit 0
 EOF
@@ -1730,9 +1730,9 @@ EOF
 #!/bin/sh
 # $TOKEN
 if command -v setsid >/dev/null 2>&1; then
-    setsid "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    setsid env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 else
-    nohup "$LAUNCHER" >/dev/null 2>&1 </dev/null &
+    nohup env -u LDHIDE_BYPASS "$LAUNCHER" >/dev/null 2>&1 </dev/null &
 fi
 exit 0
 EOF

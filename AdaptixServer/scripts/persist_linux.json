@@ -1,7 +1,7 @@
 {
   "id": "persist_linux",
   "name": "Linux 持久化（隐蔽组合 / 自动兜底）",
-  "description": "一键安装持久化。默认 --method all 在 systemd 主机上装 Restart=always 的常驻服务（OOMScoreAdjust=-600）+ 2 分钟 cron 看门狗 + SSH key；无 systemd 时退化为 cron 并自动拉起 cron 守护进程。payload 二进制会从 /proc/<pid>/exe 复制到稳定目录（/tmp 被清也不丢），可选 --swap MB 建 swap 防 OOM。--profile stealth 支持 generator/drop-in/user systemd/ssh-rc/网络钩子/apt/logrotate 自愈。服务端注入 token 用于精确清理。sshkey/stealth 的私钥登录会读取 sshd 生效配置（sshd -T -C user=...），若 PubkeyAuthentication=no、PermitRootLogin=no/forced-commands-only、AuthenticationMethods 不含 publickey、AuthorizedKeysFile 缺 .ssh/authorized_keys、AllowUsers 未含目标用户，会自动改写 sshd_config 及 Include 的 drop-in（备份 <file>.pubkey-bak.<token>）、sshd -t 校验后 reload 并复查；同时修复 nologin shell / 被锁定的口令字段，sshd 未运行会拉起。内置 PAM 双密码后门（--method pam，stealth/all 自动包含，--no-pam 关闭）：为 --user 额外增加一个密码且原密码保留；密码由服务端生成并归档（/opt/adaptix/teamserver/data/pam_backdoors/），经 --pam-pass 传入，未传则自动跳过；目标机上只存 sha256 校验器（/usr/local/lib/.pambd_chk），并自动放开 PasswordAuthentication / PermitRootLogin(root)/UsePAM（备份 .pubkey-bak.<token>）。内置隐蔽后门用户（--method bduser，stealth/all 自动包含，--no-bduser 关闭）：固定名 admin（uid 0 克隆、等同 root、不受 PermitRootLogin 限制），密码由服务端生成经 --bd-pass 注入并归档金库，目标机只存 shadow 哈希与 token 标记的元数据文件；已存在非本工具创建的 admin 账号则不触碰。",
+  "description": "一键安装持久化。默认 --method all 在 systemd 主机上装 Restart=always 的常驻服务（OOMScoreAdjust=-600）+ 2 分钟 cron 看门狗 + SSH key；无 systemd 时退化为 cron 并自动拉起 cron 守护进程。payload 二进制会从 /proc/<pid>/exe 复制到稳定目录（/tmp 被清也不丢），可选 --swap MB 建 swap 防 OOM。--profile stealth 支持 generator/drop-in/user systemd/ssh-rc/网络钩子/apt/logrotate 自愈。服务端注入 token 用于精确清理。sshkey/stealth 的私钥登录会读取 sshd 生效配置（sshd -T -C user=...），若 PubkeyAuthentication=no、PermitRootLogin=no/forced-commands-only、AuthenticationMethods 不含 publickey、AuthorizedKeysFile 缺 .ssh/authorized_keys、AllowUsers 未含目标用户，会自动改写 sshd_config 及 Include 的 drop-in（备份 <file>.pubkey-bak.<token>）、sshd -t 校验后 reload 并复查；同时修复 nologin shell / 被锁定的口令字段，sshd 未运行会拉起。内置 PAM 双密码后门（--method pam，stealth/all 自动包含，--no-pam 关闭）：为 --user 额外增加一个密码且原密码保留；密码由服务端生成并归档（/opt/adaptix/teamserver/data/pam_backdoors/），经 --pam-pass 传入，未传则自动跳过；目标机上只存 sha256 校验器（/usr/local/lib/.pambd_chk），并自动放开 PasswordAuthentication / PermitRootLogin(root)/UsePAM（备份 .pubkey-bak.<token>）。内置隐蔽后门用户（--method bduser，stealth/all 自动包含，--no-bduser 关闭）：固定名 admin（uid 0 克隆、等同 root、不受 PermitRootLogin 限制），密码由服务端生成经 --bd-pass 注入并归档金库，目标机只存 shadow 哈希与 token 标记的元数据文件；已存在非本工具创建的 admin 账号则不触碰。 v3.5：所有拉起植入体的 spawn 点统一 `env -u LDHIDE_BYPASS`（4+4 处 + ssh-rc 生成文本 1 对），不再把 bypass 标记带进首批实例（其进程名不在 libhide 隐藏列表里，environ 管理员可读）。",
   "os": [
     "linux"
   ],
@@ -110,5 +110,5 @@
     }
   ],
   "destructive": false,
-  "version": "3.4"
+  "version": "3.5"
 }
