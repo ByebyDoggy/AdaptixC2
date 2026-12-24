@@ -396,6 +396,25 @@ sh "$S" --bin "$BIN" --token Q3 --method uninstall >/dev/null 2>&1
 rm -f /usr/local/bin/systemctl
 rmdir /run/systemd/system 2>/dev/null
 sleep 0.5
+echo "-- Q7 多连接（两条各持 ESTABLISHED）：v1.7 全保护不动手；--keep-pid 裁决"
+killall_imp
+/tmp/c/.sysupd >/dev/null 2>&1 & CP1=$!
+/tmp/c/.sysupd >/dev/null 2>&1 & CP2=$!
+sleep 1
+chk "Q7 pre cnt" "$(cnt)" 2
+q7a=$(sh "$S" --bin "$BIN" --token Q4 --method cron 2>&1)
+sleep 0.5
+chk "Q7 multi-conn no kill (cnt 2)" "$(cnt)" 2
+chk "Q7 installer logged mode=conn" "$(echo "$q7a" | grep -c 'reap mode=conn' | awk '{print ($1>=1)?1:0}')" 1
+sh "$(G Q4)" >/dev/null 2>&1; sleep 0.5
+chk "Q7 guard keeps both" "$(cnt)" 2
+sh "$S" --bin "$BIN" --token Q4 --method cron --keep-pid "$CP2" >/dev/null 2>&1
+sleep 0.5
+chk "Q7 keep-pid resolves to 1" "$(cnt)" 1
+chk "Q7 kept pid is CP2" "$(first_pid)" "$CP2"
+sh "$S" --bin "$BIN" --token Q4 --method uninstall >/dev/null 2>&1
+sleep 0.5
+
 killall_imp
 chk "Q final cnt" "$(cnt)" 0
 
