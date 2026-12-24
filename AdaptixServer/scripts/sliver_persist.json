@@ -1,7 +1,7 @@
 {
   "id": "sliver_persist",
   "name": "Sliver 持久化（systemd 常驻 + cron 看门狗）",
-  "description": "给已上线的 Sliver 植入体装持久化：systemd 常驻服务（Restart=always, Nice=10, OOMScoreAdjust=-600）+ cron 看门狗（默认每 2 分钟检查并拉起）；无 systemd 时退化为 nohup+cron；--method uninstall 按 token 卸载。 guard v1.1: LDHIDE_BYPASS=1 判活（绕过 libhide）+ /proc/*/exe 匹配 + flock 互斥 + 多实例自动收敛到 1 个。",
+  "description": "给已上线的 Sliver 植入体装持久化：systemd 常驻（Restart=always, Nice=10, OOMScoreAdjust=-600）或 cron 看门狗（--method cron / 无 systemd 时）二选一，不再两套并存；--method uninstall 按 token 卸载。guard v1.2：LDHIDE_BYPASS=1 判活（绕过 libhide）+ /proc/*/exe basename 匹配（含 (deleted)、跨路径同一 agent）+ flock 互斥（锁 fd 不被植入体继承）+ 多实例收敛到 1；安装器同入口锁、按 basename 判活/清理，并清扫遗留的 pgrep -x 内联 cron 与其它 token 旧 cron。",
   "os": [
     "linux"
   ],
@@ -38,5 +38,5 @@
     }
   ],
   "destructive": false,
-  "version": "1.1"
+  "version": "1.2"
 }
