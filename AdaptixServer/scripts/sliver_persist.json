@@ -1,7 +1,7 @@
 {
   "id": "sliver_persist",
   "name": "Sliver 持久化（systemd 常驻 + cron 看门狗）",
-  "description": "给已上线的 Sliver 植入体装持久化：systemd 常驻（Restart=always）或 cron 看门狗（--method cron / 无 systemd 时）二选一；--method uninstall 卸载。v1.6 libhide 全套：脚本自举（仅当 $0 是带 #! 的脚本才 re-exec，兼容 sh -s/curl|sh）+ ls 枚举 + 中性产物名（/usr/local/lib/.g-<TOKEN>.sh、/etc/cron.d/sys-g-<TOKEN>、/run/.g-<TOKEN>.lock、sys-g-<TOKEN>.service）+ cron 行带 LDHIDE_BYPASS=1 + 拉起植入体 env -u LDHIDE_BYPASS（保留 LD_PRELOAD）+ guard/unit 显式注入 LD_PRELOAD（systemd 不读 /etc/environment）+ legacy guard/unit 名按 PROC 推 + 清扫遗留 pgrep cron/旧 guard/旧 unit + basename 判活/收敛/锁。 v1.6：安装器自身 export LD_PRELOAD（首个 setsid 实例不再裸跑）、PRELOAD 逐项 -f 校验（失效值丢弃，避免 ld.so 往 stderr 喷错进 syslog）、legacy 候选补原始名变体（..sysupd-guard.sh / sys-.sysupd.service）。 v1.6：卸载清干净（rm -rf state 目录、删 .log/.log.guard/.lock/.ilock）；legacy 清扫扩到其它 token 的 /var/lib/.g-*、/var/log/.g-*.log*、/run/.g-*.lock|ilock，且枚举改用 ls -a（之前 ls 不带 -a 看不到点文件，其它 token 的 .g-*.sh 实际从未被清过）。",
+  "description": "给已上线的 Sliver 植入体装持久化：systemd 常驻（Restart=always）或 cron 看门狗（--method cron / 无 systemd 时）二选一；--method uninstall 卸载。v1.6 libhide 全套：脚本自举（仅当 $0 是带 #! 的脚本才 re-exec，兼容 sh -s/curl|sh）+ ls 枚举 + 中性产物名（/usr/local/lib/.g-<TOKEN>.sh、/etc/cron.d/sys-g-<TOKEN>、/run/.g-<TOKEN>.lock、sys-g-<TOKEN>.service）+ cron 行带 LDHIDE_BYPASS=1 + 拉起植入体 env -u LDHIDE_BYPASS（保留 LD_PRELOAD）+ guard/unit 显式注入 LD_PRELOAD（systemd 不读 /etc/environment）+ legacy guard/unit 名按 PROC 推 + 清扫遗留 pgrep cron/旧 guard/旧 unit + basename 判活/收敛/锁。 v1.6：安装器自身 export LD_PRELOAD（首个 setsid 实例不再裸跑）、PRELOAD 逐项 -f 校验（失效值丢弃，避免 ld.so 往 stderr 喷错进 syslog）、legacy 候选补原始名变体（..sysupd-guard.sh / sys-.sysupd.service）。 v1.6：卸载清干净（rm -rf state 目录、删 .log/.log.guard/.lock/.ilock）；legacy 清扫扩到其它 token 的 /var/lib/.g-*、/var/log/.g-*.log*、/run/.g-*.lock|ilock，且枚举改用 ls -a（之前 ls 不带 -a 看不到点文件，其它 token 的 .g-*.sh 实际从未被清过）。 v1.7：收敛认识 sliver session —— 有 ESTABLISHED tcp socket 的实例受保护，只杀 idle 的重复；探不到连接时安装器不动手、guard 连续 3 轮才回落 min-pid；--keep-pid <pid> 精确保留、--reap-now 强制老行为；systemd 分支有活连接时只 enable 不重启。",
   "os": [
     "linux"
   ],
@@ -38,5 +38,5 @@
     }
   ],
   "destructive": false,
-  "version": "1.6"
+  "version": "1.7"
 }

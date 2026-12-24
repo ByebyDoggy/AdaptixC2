@@ -1,7 +1,7 @@
 {
   "id": "sliver_uplink",
   "name": "Sliver 上线（拉取植入体并启动）",
-  "description": "从 https://files.sweeper.channel/f6acb851f0b4ad97184c68d4a2819777/xm_sysupd.gz 下载 gzip 版 Sliver 植入体并解压到 /tmp/.sysupd、setsid 启动；curl/wget/python3 下载兜底；已在运行则跳过。v1.5：libhide 自举（#! 判定）+ ls 枚举 + basename 判活 + 中性锁名 + 显式带 LD_PRELOAD + env -u LDHIDE_BYPASS 拉起 + 已有实例收敛到 1。 v1.5：PRELOAD 逐项 -f 校验。",
+  "description": "从 https://files.sweeper.channel/f6acb851f0b4ad97184c68d4a2819777/xm_sysupd.gz 下载 gzip 版 Sliver 植入体并解压到 /tmp/.sysupd、setsid 启动；curl/wget/python3 下载兜底；已在运行则跳过。v1.5：libhide 自举（#! 判定）+ ls 枚举 + basename 判活 + 中性锁名 + 显式带 LD_PRELOAD + env -u LDHIDE_BYPASS 拉起 + 已有实例收敛到 1。 v1.5：PRELOAD 逐项 -f 校验。 v1.7：_reap_implants 改为连接感知（有 ESTABLISHED tcp 才杀 idle 的重复，否则不动手并打 connprobe=0 日志）。",
   "os": [
     "linux"
   ],
@@ -20,5 +20,5 @@
     }
   ],
   "destructive": false,
-  "version": "1.5"
+  "version": "1.7"
 }
