@@ -12,7 +12,20 @@ BIN=/tmp/.sysupd
 NAME=sysupd
 TOK=T1
 FAIL=0
-chk() { if [ "$2" = "$3" ]; then echo "PASS $1 ($2)"; else echo "FAIL $1 got=$2 want=$3"; FAIL=1; fi; }
+PASSN=0
+SKIPN=0
+skip() { SKIPN=$((SKIPN+1)); echo "SKIP $*"; }
+chk() { if [ "$2" = "$3" ]; then PASSN=$((PASSN+1)); echo "PASS $1 ($2)"; else echo "FAIL $1 got=$2 want=$3"; FAIL=1; fi; }
+# 提前准备 /tmp/lh.so（L 段与 Q5 都要用；原本只在 L 段拷，导致 Q5 永远 SKIP）
+prepare_lh() {
+    [ -f "$LIBHIDE" ] || return 0
+    cp "$LIBHIDE" /tmp/lh.so 2>/dev/null || return 0
+    probe() { env LD_PRELOAD=/tmp/lh.so sh -c 'exit 0' 2>&1 | grep -q 'symbol lookup error'; }
+    if probe; then
+        gcc -shared -fPIC -O2 -o /tmp/lh.so "$D/tests/libhide.c" -ldl 2>/dev/null || rm -f /tmp/lh.so
+        probe && rm -f /tmp/lh.so
+    fi
+}
 cnt() {
     n=0
     for p in $(ls /proc 2>/dev/null); do
@@ -300,6 +313,7 @@ chk "T2 final no .g-* residue" "$(ls -a /var/lib /var/log /run 2>/dev/null | gre
 rm -f /usr/local/bin/systemctl
 rmdir /run/systemd/system 2>/dev/null
 
+prepare_lh
 echo "######## Q v1.7: 连接感知收敛 / --keep-pid / --reap-now / systemd preserve"
 killall_imp
 "$BIN" &
@@ -357,14 +371,15 @@ if [ -f /tmp/lh.so ]; then
     CP=$!
     sleep 1
     chk "Q5 pre cnt" "$(cnt)" 2
-    env LD_PRELOAD=/tmp/lh.so sh "$S" --bin "$BIN" --token Q2 --method cron >/dev/null 2>&1
+    cp "$S" /tmp/p.sh
+    env LD_PRELOAD=/tmp/lh.so sh /tmp/p.sh --bin "$BIN" --token Q2 --method cron >/dev/null 2>&1
     sleep 1
     chk "Q5 cnt" "$(cnt)" 1
     chk "Q5 survivor is conn" "$(first_pid)" "$CP"
-    sh "$S" --bin "$BIN" --token Q2 --method uninstall >/dev/null 2>&1
+    sh /tmp/p.sh --bin "$BIN" --token Q2 --method uninstall >/dev/null 2>&1
     sleep 0.5
 else
-    echo "SKIP Q5 libhide (no /tmp/lh.so)"
+    skip "Q5 libhide (no /tmp/lh.so)"
 fi
 
 echo "-- Q6 systemd 分支：有活连接只 enable 不重启"
@@ -431,7 +446,7 @@ if [ -f "$D/persist_linux.sh" ]; then
     chk "persist_linux dry-run no installer source not found" "$(echo "$out" | grep -c 'installer source not found')" 0
     chk "persist_linux dry-run left no cron" "$(ls /etc/cron.d 2>/dev/null | grep -c 'systemd-timesyncd-helper\|adaptix')" 0
 else
-    echo "SKIP persist_linux (not in $D)"
+    skip "persist_linux (not in $D)"
 fi
 
 echo "######## U sliver_uplink"
@@ -474,20 +489,11 @@ if command -v python3 >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
     killall_imp
     chk "U final cnt" "$(cnt)" 0
 else
-    echo "SKIP uplink (no python3/curl)"
+    skip "uplink (no python3/curl)"
 fi
 
 echo "######## L libhide 真库矩阵"
-if [ -f "$LIBHIDE" ]; then
-    cp "$LIBHIDE" /tmp/lh.so
-    # 探测：懒绑定下 dlsym 版本符号只有在实际调用时才会报错 -> 用 sh 跑一句来探
-    probe() { env LD_PRELOAD=/tmp/lh.so sh -c 'exit 0' 2>&1 | grep -q 'symbol lookup error'; }
-    if probe; then
-        echo "   (prebuilt libhide.so not loadable in this libc -> rebuild from tests/libhide.c)"
-        gcc -shared -fPIC -O2 -o /tmp/lh.so "$D/tests/libhide.c" -ldl 2>/dev/null || rm -f /tmp/lh.so
-        probe && rm -f /tmp/lh.so
-    fi
-fi
+prepare_lh
 if [ -f /tmp/lh.so ]; then
     rm -f "$BIN" /usr/local/lib/.sysupd
     cp /tmp/fakeimp "$BIN"; chmod 700 "$BIN"
@@ -549,8 +555,14 @@ if [ -f /tmp/lh.so ]; then
     chk "L uninstall cron gone" "$([ -f "$(C LH)" ] && echo yes || echo no)" no
     chk "L uninstall no .g-* residue" "$(ls -a /var/lib /var/log /run 2>/dev/null | grep -c '^\.g-')" 0
 else
-    echo "SKIP libhide matrix (no $LIBHIDE)"
+    skip "libhide matrix (no $LIBHIDE)"
 fi
 
-[ "$FAIL" = 0 ] && echo "ALL PASS" || echo "SOME FAILED"
-exit $FAIL
+if [ "$FAIL" = 0 ] && { [ "$SKIPN" = 0 ] || [ "${ALLOW_SKIP:-}" = 1 ]; }; then
+    echo "ALL PASS PASS=$PASSN FAIL=$FAIL SKIP=$SKIPN"
+    exit 0
+fi
+echo "SOME FAILED PASS=$PASSN FAIL=$FAIL SKIP=$SKIPN"
+[ "$FAIL" = 0 ] || exit 1
+echo "SKIPPED (use ALLOW_SKIP=1 to accept missing fixtures)"
+exit 2
