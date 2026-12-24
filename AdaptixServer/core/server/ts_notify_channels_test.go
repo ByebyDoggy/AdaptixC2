@@ -58,11 +58,19 @@ func TestAutomationChannelsListMasksSecret(t *testing.T) {
 	}
 
 	channels := ts.TsAutomationChannelsList()
-	if len(channels) != 1 {
+	if len(channels) < 1 {
 		t.Fatalf("channels = %d", len(channels))
 	}
 
-	view := channels[0]
+	var view profile.AutomationChannelView
+	for _, c := range channels {
+		if c.ID == NotifyChannelServerChan {
+			view = c
+		}
+	}
+	if view.ID != NotifyChannelServerChan {
+		t.Fatal("serverchan channel view missing")
+	}
 	if !view.Configured {
 		t.Fatal("channel should be configured")
 	}

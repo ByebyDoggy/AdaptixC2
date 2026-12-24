@@ -125,6 +125,73 @@ func sendServerChan(cfg *serverChanConfig, title, desp string) error {
 	return nil
 }
 
+// telegramAPIBase is a variable so tests can point it at an httptest server.
+var telegramAPIBase = "https://api.telegram.org"
+
+const (
+	telegramTimeout   = 10 * time.Second
+	telegramMaxBody   = 1 << 20
+	telegramTextLimit = 3900
+)
+
+// sendTelegram posts one notification through the Telegram Bot API as plain
+// text (no parse_mode: the Markdown-ish body would be rejected as bad HTML).
+func sendTelegram(token, chatID, title, body string) error {
+	text := strings.TrimSpace(title)
+	if body != "" {
+		if text != "" {
+			text += "\n\n"
+		}
+		text += body
+	}
+	if runes := []rune(text); len(runes) > telegramTextLimit {
+		text = string(runes[:telegramTextLimit-1]) + "…"
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"chat_id":                  chatID,
+		"text":                     text,
+		"disable_web_page_preview": true,
+	})
+	if err != nil {
+		return err
+	}
+
+	endpoint := telegramAPIBase + "/bot" + url.PathEscape(token) + "/sendMessage"
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(payload)))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: telegramTimeout}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("telegram request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, telegramMaxBody))
+	if err != nil {
+		return fmt.Errorf("telegram read: %w", err)
+	}
+
+	var result struct {
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return fmt.Errorf("telegram decode: %w (body=%s)", err, strings.TrimSpace(string(raw)))
+	}
+	if !result.OK {
+		return fmt.Errorf("telegram error: %s", result.Description)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return fmt.Errorf("telegram http %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return nil
+}
+
 // agentPlaceholders returns the substitution map shared by every template kind.
 func agentPlaceholders(agent adaptix.AgentData) map[string]string {
 	return map[string]string{

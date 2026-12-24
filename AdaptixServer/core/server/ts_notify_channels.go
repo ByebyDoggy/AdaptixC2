@@ -9,6 +9,9 @@ import (
 // NotifyChannelServerChan is the id of the built-in ServerChan channel.
 const NotifyChannelServerChan = "serverchan"
 
+// NotifyChannelTelegram is the id of the built-in Telegram Bot channel.
+const NotifyChannelTelegram = "telegram"
+
 // NotifyChannel is one outbound notification transport. Implementations hold
 // no credential themselves: they read it from the teamserver's runtime channel
 // store so credential rotation needs no re-registration.
@@ -40,6 +43,7 @@ func newNotifyChannelRegistry(ts *Teamserver) *notifyChannelRegistry {
 	registry := &notifyChannelRegistry{channels: make(map[string]NotifyChannel)}
 
 	registry.register(&serverChanChannel{ts: ts})
+	registry.register(&telegramChannel{ts: ts})
 
 	return registry
 }
@@ -126,4 +130,40 @@ func (c *serverChanChannel) Send(title, body string) error {
 		SendKey: sendKey,
 		APIBase: c.ts.AutomationChannelAPIBase(NotifyChannelServerChan),
 	}, title, body)
+}
+
+// --- Telegram ----------------------------------------------------------------
+
+// telegramChannel sends notifications through the Telegram Bot API. The bot
+// token lives in the channel's send_key slot; the target chat id rides in the
+// api_base slot (Telegram has no configurable API base).
+type telegramChannel struct {
+	ts *Teamserver
+}
+
+func (c *telegramChannel) ID() string { return NotifyChannelTelegram }
+
+func (c *telegramChannel) Name() string { return "Telegram" }
+
+func (c *telegramChannel) SecretLabel() string { return "Bot Token" }
+
+func (c *telegramChannel) Configured() bool {
+	return strings.TrimSpace(c.ts.AutomationChannelSendKey(NotifyChannelTelegram)) != "" &&
+		strings.TrimSpace(c.ts.AutomationChannelAPIBase(NotifyChannelTelegram)) != ""
+}
+
+func (c *telegramChannel) Masked() string {
+	return maskSecret(c.ts.AutomationChannelSendKey(NotifyChannelTelegram))
+}
+
+func (c *telegramChannel) Send(title, body string) error {
+	token := strings.TrimSpace(c.ts.AutomationChannelSendKey(NotifyChannelTelegram))
+	if token == "" {
+		return errors.New("telegram bot token is empty")
+	}
+	chatID := strings.TrimSpace(c.ts.AutomationChannelAPIBase(NotifyChannelTelegram))
+	if chatID == "" {
+		return errors.New("telegram chat_id is empty")
+	}
+	return sendTelegram(token, chatID, title, body)
 }
