@@ -1,0 +1,328 @@
+diff --git a/server/core/sessions.go b/server/core/sessions.go
+index 24b9589a..34fd523d 100644
+--- a/server/core/sessions.go
++++ b/server/core/sessions.go
+@@ -233,6 +233,135 @@ func (s *Session) RequestContext(ctx context.Context, msgType uint32, data []byt
+ // sessions - Manages the slivers, provides atomic access
+ type sessions struct {
+ 	sessions *sync.Map // map[uint32]*Session
++
++	// registration guardrails (session-storm hardening, see TryRegister)
++	regMu     sync.Mutex
++	rejects   map[string]time.Time // regKey(hostname,uuid) -> refuse registrations until
++	refuseLog map[string]time.Time // regKey -> last time we logged a refusal
++}
++
++// MaxSessionsPerHost - hard cap of concurrent sessions per hostname (<= 0 disables the cap)
++var MaxSessionsPerHost = 3
++
++// RegRejectWindow - after KillSession, refuse re-registration of the same (hostname,uuid) for this long
++var RegRejectWindow = 60 * time.Second
++
++func regKey(hostname, uuid string) string { return hostname + "|" + uuid }
++
++func (s *sessions) ensureRegState() {
++	if s.rejects == nil {
++		s.rejects = map[string]time.Time{}
++	}
++	if s.refuseLog == nil {
++		s.refuseLog = map[string]time.Time{}
++	}
++}
++
++// RejectRegistration - refuse further registrations from this (hostname,uuid) for d
++func (s *sessions) RejectRegistration(hostname, uuid string, d time.Duration) {
++	if hostname == "" && uuid == "" {
++		return
++	}
++	s.regMu.Lock()
++	defer s.regMu.Unlock()
++	s.ensureRegState()
++	s.rejects[regKey(hostname, uuid)] = time.Now().Add(d)
++}
++
++func (s *sessions) logRefusal(key, format string, args ...interface{}) {
++	now := time.Now()
++	last, ok := s.refuseLog[key]
++	if ok && now.Sub(last) < time.Minute {
++		return
++	}
++	s.refuseLog[key] = now
++	sessionsLog.Warnf(format, args...)
++}
++
++// TryRegister - session-storm safe registration:
++//  1. refuse while the (hostname,uuid) is in the KillSession reject window
++//  2. upsert per (hostname,uuid): if a live session for the same host+uuid exists, refuse the
++//     newcomer (no churn); if the existing ones are dead, evict them and accept
++//  3. per-host cap: FIFO-evict the stalest session before accepting
++func (s *sessions) TryRegister(session *Session) bool {
++	if session == nil {
++		return false
++	}
++	s.regMu.Lock()
++	defer s.regMu.Unlock()
++	s.ensureRegState()
++
++	key := regKey(session.Hostname, session.UUID)
++	if until, ok := s.rejects[key]; ok {
++		if time.Now().Before(until) {
++			s.logRefusal("reject:"+key, "refusing registration of %s (%s) until %v (kill-session reject window)", session.Hostname, session.UUID, until)
++			return false
++		}
++		delete(s.rejects, key)
++	}
++
++	var sameHost []*Session
++	s.sessions.Range(func(k, v interface{}) bool {
++		old := v.(*Session)
++		if old.Hostname == session.Hostname {
++			sameHost = append(sameHost, old)
++		}
++		return true
++	})
++
++	// (2) same host+uuid
++	var liveDup *Session
++	var deadDups []*Session
++	for _, old := range sameHost {
++		if old.UUID != session.UUID {
++			continue
++		}
++		if old.IsDead() {
++			deadDups = append(deadDups, old)
++		} else if liveDup == nil {
++			liveDup = old
++		}
++	}
++	if liveDup != nil {
++		s.logRefusal("dup:"+key, "refusing duplicate registration %s (%s pid=%d): live session %s (pid=%d) already present",
++			session.Hostname, session.UUID, session.PID, liveDup.ID, liveDup.PID)
++		return false
++	}
++	for _, old := range deadDups {
++		s.RemoveIf(old)
++	}
++
++	// (3) per-host cap, FIFO by staleness
++	if MaxSessionsPerHost > 0 {
++		var rest []*Session
++		s.sessions.Range(func(k, v interface{}) bool {
++			old := v.(*Session)
++			if old.Hostname == session.Hostname {
++				rest = append(rest, old)
++			}
++			return true
++		})
++		for len(rest) >= MaxSessionsPerHost {
++			oldest := rest[0]
++			for _, c := range rest[1:] {
++				if c.LastCheckin().Before(oldest.LastCheckin()) {
++					oldest = c
++				}
++			}
++			sessionsLog.Warnf("evicting stalest session %s (pid=%d) on %s: per-host cap %d", oldest.ID, oldest.PID, oldest.Hostname, MaxSessionsPerHost)
++			s.RemoveIf(oldest)
++			var nr []*Session
++			for _, c := range rest {
++				if c != oldest {
++					nr = append(nr, c)
++				}
++			}
++			rest = nr
++		}
++	}
++
++	s.Add(session)
++	return true
+ }
+ 
+ // All - Return a list of all sessions
+diff --git a/server/core/sessions_dedupe_test.go b/server/core/sessions_dedupe_test.go
+new file mode 100644
+index 00000000..276e9ea4
+--- /dev/null
++++ b/server/core/sessions_dedupe_test.go
+@@ -0,0 +1,149 @@
++package core
++
++import (
++	"fmt"
++	"sync"
++	"testing"
++	"time"
++)
++
++func mkSess(host, uuidStr string, pid int32, alive bool) *Session {
++	conn := NewImplantConnection("http", "test-conn")
++	s := &Session{
++		ID:           nextSessionID(),
++		Name:         "sysupd",
++		Hostname:     host,
++		UUID:         uuidStr,
++		PID:          pid,
++		Connection:   conn,
++		FirstContact: time.Now().Unix(),
++	}
++	if alive {
++		s.ReconnectInterval = int64(time.Minute)
++		s.PollTimeout = int64(time.Minute)
++		conn.UpdateLastMessage()
++	} else {
++		// stale last check-in -> IsDead() == true
++		s.ReconnectInterval = int64(time.Second)
++		s.PollTimeout = int64(time.Second)
++		conn.LastMessageMutex.Lock()
++		conn.LastMessage = time.Now().Add(-time.Hour)
++		conn.LastMessageMutex.Unlock()
++	}
++	return s
++}
++
++func newTestRegistry() *sessions {
++	return &sessions{sessions: &sync.Map{}}
++}
++
++func TestTryRegisterRefusesLiveDuplicate(t *testing.T) {
++	reg := newTestRegistry()
++	u := nextTestUUID()
++
++	first := mkSess("host-a", u, 100, true)
++	if !reg.TryRegister(first) {
++		t.Fatal("first registration should be accepted")
++	}
++	second := mkSess("host-a", u, 200, true)
++	if reg.TryRegister(second) {
++		t.Fatal("duplicate live registration should be refused")
++	}
++	if got := len(reg.All()); got != 1 {
++		t.Fatalf("session count = %d, want 1", got)
++	}
++}
++
++func TestTryRegisterEvictsDeadDuplicate(t *testing.T) {
++	reg := newTestRegistry()
++	u := nextTestUUID()
++
++	dead := mkSess("host-b", u, 100, false) // IsDead() == true
++	if !reg.TryRegister(dead) {
++		t.Fatal("first registration should be accepted")
++	}
++	if !dead.IsDead() {
++		t.Fatal("precondition: session should be dead")
++	}
++	fresh := mkSess("host-b", u, 200, true)
++	if !reg.TryRegister(fresh) {
++		t.Fatal("live registration should replace dead duplicate")
++	}
++	all := reg.All()
++	if len(all) != 1 || all[0].ID != fresh.ID {
++		t.Fatalf("expected only fresh session, got %d sessions", len(all))
++	}
++}
++
++func TestTryRegisterPerHostCapEvictsStalest(t *testing.T) {
++	reg := newTestRegistry()
++	oldCap := MaxSessionsPerHost
++	MaxSessionsPerHost = 2
++	defer func() { MaxSessionsPerHost = oldCap }()
++
++	s1 := mkSess("host-cap", nextTestUUID(), 1, true)
++	time.Sleep(10 * time.Millisecond)
++	s2 := mkSess("host-cap", nextTestUUID(), 2, true)
++	time.Sleep(10 * time.Millisecond)
++	s3 := mkSess("host-cap", nextTestUUID(), 3, true)
++
++	if !reg.TryRegister(s1) || !reg.TryRegister(s2) || !reg.TryRegister(s3) {
++		t.Fatal("distinct uuid sessions under cap should be accepted")
++	}
++	all := reg.All()
++	if len(all) != 2 {
++		t.Fatalf("session count = %d, want 2 (cap)", len(all))
++	}
++	for _, s := range all {
++		if s.ID == s1.ID {
++			t.Fatal("stalest session (s1) should have been evicted")
++		}
++	}
++}
++
++func TestRejectRegistrationWindow(t *testing.T) {
++	reg := newTestRegistry()
++	u := nextTestUUID()
++
++	s1 := mkSess("host-c", u, 100, true)
++	if !reg.TryRegister(s1) {
++		t.Fatal("first registration should be accepted")
++	}
++	reg.Remove(s1.ID)
++	reg.RejectRegistration("host-c", u, time.Minute)
++
++	s2 := mkSess("host-c", u, 100, true)
++	if reg.TryRegister(s2) {
++		t.Fatal("registration inside reject window should be refused")
++	}
++
++	// reject window expired
++	reg.regMu.Lock()
++	reg.rejects[regKey("host-c", u)] = time.Now().Add(-time.Second)
++	reg.regMu.Unlock()
++	if !reg.TryRegister(s2) {
++		t.Fatal("registration after reject window should be accepted")
++	}
++}
++
++func TestRejectRegistrationDoesNotAffectOtherUUID(t *testing.T) {
++	reg := newTestRegistry()
++	u1 := nextTestUUID()
++	u2 := nextTestUUID()
++	s1 := mkSess("host-d", u1, 100, true)
++	reg.TryRegister(s1)
++	reg.Remove(s1.ID)
++	reg.RejectRegistration("host-d", u1, time.Minute)
++
++	s2 := mkSess("host-d", u2, 100, true)
++	if !reg.TryRegister(s2) {
++		t.Fatal("different uuid must not be affected by reject window")
++	}
++}
++
++var testUUIDSeq int
++
++func nextTestUUID() string {
++	testUUIDSeq++
++	return fmt.Sprintf("test-uuid-%d", testUUIDSeq)
++}
+diff --git a/server/handlers/sessions.go b/server/handlers/sessions.go
+index 3fd56ba7..970bd3d8 100644
+--- a/server/handlers/sessions.go
++++ b/server/handlers/sessions.go
+@@ -96,8 +96,12 @@ func registerSessionHandler(implantConn *core.ImplantConnection, data []byte) *s
+ 		sessionHandlerLog.Warnf("Rejected duplicate or closed session registration on connection %s", implantConn.ID)
+ 		return nil
+ 	}
++	if !core.Sessions.TryRegister(session) {
++		// refused (duplicate / reject window / over cap) -> never enters the session table
++		close(registrationReady)
++		return nil
++	}
+ 	defer close(registrationReady)
+-	core.Sessions.Add(session)
+ 	go auditLogSession(session, register)
+ 	return nil
+ }
+diff --git a/server/rpc/rpc-sessions.go b/server/rpc/rpc-sessions.go
+index d6da5c50..4b28dc13 100644
+--- a/server/rpc/rpc-sessions.go
++++ b/server/rpc/rpc-sessions.go
+@@ -58,6 +58,10 @@ func (rpc *Server) KillSession(ctx context.Context, kill *sliverpb.KillReq) (*co
+ 		return &commonpb.Empty{}, ErrInvalidSessionID
+ 	}
+ 	core.Sessions.Remove(session.ID)
++	// refuse immediate re-registration of the killed implant (prevents kill -> poll -> register churn)
++	if core.RegRejectWindow > 0 {
++		core.Sessions.RejectRegistration(session.Hostname, session.UUID, core.RegRejectWindow)
++	}
+ 	data, err := proto.Marshal(kill)
+ 	if err != nil {
+ 		return nil, rpcError(err)
