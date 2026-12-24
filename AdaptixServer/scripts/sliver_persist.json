@@ -1,7 +1,7 @@
 {
   "id": "sliver_persist",
   "name": "Sliver 持久化（systemd 常驻 + cron 看门狗）",
-  "description": "给已上线的 Sliver 植入体装持久化：systemd 常驻（Restart=always, Nice=10, OOMScoreAdjust=-600）或 cron 看门狗（--method cron / 无 systemd 时）二选一，不再两套并存；--method uninstall 按 token 卸载。guard v1.2：LDHIDE_BYPASS=1 判活（绕过 libhide）+ /proc/*/exe basename 匹配（含 (deleted)、跨路径同一 agent）+ flock 互斥（锁 fd 不被植入体继承）+ 多实例收敛到 1；安装器同入口锁、按 basename 判活/清理，并清扫遗留的 pgrep -x 内联 cron 与其它 token 旧 cron。",
+  "description": "给已上线的 Sliver 植入体装持久化：systemd 常驻（Restart=always, Nice=10, OOMScoreAdjust=-600）或 cron 看门狗（--method cron / 无 systemd 时）二选一；--method uninstall 卸载。v1.3 libhide 兼容：脚本自举（LDHIDE_BYPASS=1 exec 重入）+ 全部用 ls 枚举（不用 shell glob，绕开 dash 下 libc readdir 隐藏）+ 所有产物路径/文件名中性化（/usr/local/lib/.g-<TOKEN>.sh、/etc/cron.d/sys-g-<TOKEN>、/run/.g-<TOKEN>.lock、sys-g-<TOKEN>.service，不含 sysupd/sliver/adaptix 等隐藏子串）+ cron 行带 LDHIDE_BYPASS=1；判活按 /proc/<pid>/exe basename（含 (deleted)、跨路径同一 agent）+ flock 互斥（锁 fd 不被植入体继承）+ 多实例收敛 1 + 清扫遗留 pgrep 内联 cron/旧 guard/旧 unit。",
   "os": [
     "linux"
   ],
@@ -38,5 +38,5 @@
     }
   ],
   "destructive": false,
-  "version": "1.2"
+  "version": "1.3"
 }
