@@ -309,12 +309,3 @@ func buildRunCommand(agentOS int, remotePath string, args []string) string {
 	}
 	return cmd
 }
-
-// scriptRunCommand builds the run command for a script.
-func scriptRunCommand(scriptID string, args []string) string {
-	cmd := "run " + scriptRemotePath(scriptID)
-	for _, arg := range args {
-		cmd += " " + axQuote(arg)
-	}
-	return cmd
-}
