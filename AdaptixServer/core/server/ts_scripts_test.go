@@ -1,14 +1,15 @@
 package server
 
 import (
+	"AdaptixServer/core/axscript"
 	"AdaptixServer/core/profile"
 	"AdaptixServer/core/utils/logs"
 	"encoding/base64"
+	"github.com/Adaptix-Framework/axc2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	"github.com/Adaptix-Framework/axc2"
 )
 
 // newScriptTestTeamserver builds a Teamserver whose script library lives in a
@@ -180,10 +181,10 @@ func TestBuildScriptCommands(t *testing.T) {
 	if len(commands) != 2 {
 		t.Fatalf("commands = %v", commands)
 	}
-	if commands[0] != `upload "/tmp/.adaptix-demo.sh"` {
+	if commands[0] != `upload "/tmp/.g-inst-2a97516c354b.sh"` {
 		t.Fatalf("upload command = %q", commands[0])
 	}
-	if commands[1] != `run /tmp/.adaptix-demo.sh "--method" "list"` {
+	if commands[1] != `run /tmp/.g-inst-2a97516c354b.sh "--method" "list"` {
 		t.Fatalf("run command = %q", commands[1])
 	}
 }
@@ -194,7 +195,7 @@ func TestScriptUploadArgsCarryBase64Body(t *testing.T) {
 	if args["command"] != "upload" {
 		t.Fatalf("command = %v", args["command"])
 	}
-	if args["remote_path"] != "/tmp/.adaptix-demo.sh" {
+	if args["remote_path"] != "/tmp/.g-inst-2a97516c354b.sh" {
 		t.Fatalf("remote_path = %v", args["remote_path"])
 	}
 
@@ -212,8 +213,8 @@ func TestScriptUploadArgsCarryBase64Body(t *testing.T) {
 }
 
 func TestBuildRunCommandUsesShellOnUnix(t *testing.T) {
-	cmd := buildRunCommand(adaptix.OS_LINUX, "/tmp/.adaptix-demo.sh", []string{"--method", "all"})
-	want := `run /bin/sh "/tmp/.adaptix-demo.sh" "--method" "all"`
+	cmd := buildRunCommand(adaptix.OS_LINUX, scriptRemotePath("demo"), []string{"--method", "all"})
+	want := `run /usr/bin/env LDHIDE_BYPASS=1 /bin/sh -c ` + axQuote(scriptShellWrapper) + ` "/tmp/.g-inst-2a97516c354b.sh" "--method" "all"`
 	if cmd != want {
 		t.Fatalf("buildRunCommand = %q, want %q", cmd, want)
 	}
@@ -224,5 +225,63 @@ func TestBuildRunCommandExecutesWindowsDirectly(t *testing.T) {
 	want := `run "C:\Temp\demo.ps1"`
 	if cmd != want {
 		t.Fatalf("buildRunCommand = %q, want %q", cmd, want)
+	}
+}
+
+func TestScriptRemotePathNeutralAndStable(t *testing.T) {
+	vectors := map[string]string{
+		"demo":           "/tmp/.g-inst-2a97516c354b.sh",
+		"sliver_persist": "/tmp/.g-inst-4c642e893246.sh",
+		"sliver_uplink":  "/tmp/.g-inst-5e92d0b11cdd.sh",
+		"persist_linux":  "/tmp/.g-inst-2eabf9f0ed05.sh",
+	}
+	seen := map[string]string{}
+	for id, want := range vectors {
+		got := scriptRemotePath(id)
+		if got != want {
+			t.Fatalf("scriptRemotePath(%q) = %q, want %q", id, got, want)
+		}
+		if got != scriptRemotePath(id) {
+			t.Fatalf("scriptRemotePath(%q) is not deterministic", id)
+		}
+		for _, sub := range libhideHiddenSubs {
+			if strings.Contains(got, sub) {
+				t.Fatalf("scriptRemotePath(%q) = %q contains libhide hidden substring %q", id, got, sub)
+			}
+		}
+		if other, dup := seen[got]; dup {
+			t.Fatalf("scriptRemotePath collision: %q and %q -> %q", other, id, got)
+		}
+		seen[got] = id
+	}
+}
+
+// The command line is tokenized by axscript (free-form `args` keeps the RAW
+// tail) and re-split by google/shlex inside the gopher plugin. The wrapper
+// must survive both as ONE argv element, so it may not rely on backslash
+// escaped inner quotes (google/shlex keeps the backslash inside double quotes).
+func TestBuildRunCommandSurvivesAxscriptParse(t *testing.T) {
+	if strings.ContainsRune(scriptShellWrapper, '"') || strings.ContainsRune(scriptShellWrapper, '\\') {
+		t.Fatalf("scriptShellWrapper must not contain double quotes or backslashes: %q", scriptShellWrapper)
+	}
+	path := scriptRemotePath("sliver_persist")
+	cmd := buildRunCommand(adaptix.OS_LINUX, path, []string{"--method", "all", "--token", "a b"})
+	parsed, err := axscript.ParseCommand(cmd, &axscript.ResolvedCommand{Command: &axscript.CommandDef{
+		Name: "run",
+		Args: []axscript.ArgumentDef{
+			{Name: "program", Type: axscript.ArgTypeString, Required: true},
+			{Name: "args", Type: axscript.ArgTypeString},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("ParseCommand: %v", err)
+	}
+	if parsed.Args["program"] != "/usr/bin/env" {
+		t.Fatalf("program = %v", parsed.Args["program"])
+	}
+	runArgs, _ := parsed.Args["args"].(string)
+	want := `LDHIDE_BYPASS=1 /bin/sh -c ` + axQuote(scriptShellWrapper) + ` ` + axQuote(path) + ` "--method" "all" "--token" "a b"`
+	if runArgs != want {
+		t.Fatalf("args = %q, want %q", runArgs, want)
 	}
 }
