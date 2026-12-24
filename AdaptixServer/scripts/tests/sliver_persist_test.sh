@@ -2,8 +2,11 @@
 # sliver_persist_test.sh v1.3 — sliver_persist.sh / sliver_uplink.sh 回归（含真 libhide.so 矩阵）
 # 必须在**一次性 Linux 容器/机器**里以 root 跑（会改 /etc/cron.d、/etc/systemd/system、/usr/local/lib、/run）
 # 用法: sh tests/sliver_persist_test.sh <scripts_dir> [libhide.so 路径]
+# 注意（真实宿主）：cron 常驻会每 2 分钟跑 guard 干扰 defer 断言 → 先 systemctl stop cron；
+#   /run/systemd/system 已存在时测试结束时不会 rmdir 它（避免把真 systemctl 弄坏）
 #   docker run --rm --network none -v $PWD/scripts:/opt/s:ro gcc:10-bullseye sh /opt/s/tests/sliver_persist_test.sh /opt/s /opt/s/tests/libhide.so
 set -u
+HAD_SYSDIR=0; [ -d /run/systemd/system ] && HAD_SYSDIR=1
 D="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 LIBHIDE="${2:-$D/tests/libhide.so}"
 S="$D/sliver_persist.sh"
@@ -311,7 +314,7 @@ sleep 1
 chk "T2 final cnt" "$(cnt)" 0
 chk "T2 final no .g-* residue" "$(ls -a /var/lib /var/log /run 2>/dev/null | grep -c '^\.g-')" 0
 rm -f /usr/local/bin/systemctl
-rmdir /run/systemd/system 2>/dev/null
+[ "$HAD_SYSDIR" = 0 ] && rmdir /run/systemd/system 2>/dev/null
 
 echo "######## T3 re-install new token: 旧 sys-g-<old>.service 必须清掉"
 mkdir -p /run/systemd/system /usr/local/bin
@@ -345,7 +348,7 @@ sleep 1
 killall_imp
 chk "T3 final cnt" "$(cnt)" 0
 rm -f /usr/local/bin/systemctl
-rmdir /run/systemd/system 2>/dev/null
+[ "$HAD_SYSDIR" = 0 ] && rmdir /run/systemd/system 2>/dev/null
 
 prepare_lh
 echo "######## Q v1.7: 连接感知收敛 / --keep-pid / --reap-now / systemd preserve"
@@ -443,7 +446,7 @@ chk "Q6 unit written" "$([ -f /etc/systemd/system/sys-g-Q3.service ] && echo yes
 chk "Q6 no restart on preserved" "$(grep -c 'restart sys-g-Q3.service' /tmp/systemctl.log 2>/dev/null || true)" 0
 sh "$S" --bin "$BIN" --token Q3 --method uninstall >/dev/null 2>&1
 rm -f /usr/local/bin/systemctl
-rmdir /run/systemd/system 2>/dev/null
+[ "$HAD_SYSDIR" = 0 ] && rmdir /run/systemd/system 2>/dev/null
 sleep 0.5
 echo "-- Q7 多连接（两条各持 ESTABLISHED）：v1.7 全保护不动手；--keep-pid 裁决"
 killall_imp
