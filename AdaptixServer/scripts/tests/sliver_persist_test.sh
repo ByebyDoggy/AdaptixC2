@@ -78,6 +78,9 @@ CEOF
 printf '*/2 * * * * root /usr/local/lib/.sysupd-guard.sh >/dev/null 2>&1\n' > /etc/cron.d/sysupd-guard-OLDTOK
 printf '#!/bin/sh\nexit 0\n' > /usr/local/lib/.sysupd-guard.sh
 mkdir -p /etc/systemd/system && printf '[Unit]\n' > /etc/systemd/system/sys-sysupd.service
+mkdir -p /var/lib/.g-OLDTOK && echo x > /var/lib/.g-OLDTOK/state
+echo x > /var/log/.g-OLDTOK.log
+: > /run/.g-OLDTOK.lock
 sh "$S" --bin "$BIN" --token "$TOK" --method cron || FAIL=1
 sleep 1
 chk "legacy keep cron gone" "$([ -f /etc/cron.d/sysupd-guard-keep ] && echo yes || echo no)" no
@@ -85,6 +88,9 @@ chk "legacy OLDTOK cron gone" "$([ -f /etc/cron.d/sysupd-guard-OLDTOK ] && echo 
 chk "legacy guard gone" "$([ -f /usr/local/lib/.sysupd-guard.sh ] && echo yes || echo no)" no
 chk "legacy unit gone" "$([ -f /etc/systemd/system/sys-sysupd.service ] && echo yes || echo no)" no
 chk "new cron kept" "$([ -f "$(C $TOK)" ] && echo yes || echo no)" yes
+chk "legacy state dir (.g-OLDTOK) purged" "$([ -d /var/lib/.g-OLDTOK ] && echo yes || echo no)" no
+chk "legacy log (.g-OLDTOK.log) purged" "$([ -f /var/log/.g-OLDTOK.log ] && echo yes || echo no)" no
+chk "legacy lock (.g-OLDTOK.lock) purged" "$([ -f /run/.g-OLDTOK.lock ] && echo yes || echo no)" no
 
 echo "-- guard 收敛 3 -> 1"
 "$BIN" & "$BIN" &
@@ -138,6 +144,9 @@ chk "uninstall cnt" "$(cnt)" 0
 chk "uninstall guard gone" "$([ -f "$(G $TOK)" ] && echo yes || echo no)" no
 chk "uninstall cron gone" "$(ls /etc/cron.d/ 2>/dev/null | grep -c 'sys-g-\|sysupd')" 0
 chk "uninstall unit gone" "$([ -f /etc/systemd/system/sys-g-$TOK.service ] && echo yes || echo no)" no
+chk "uninstall no .g-* in /var/lib" "$(ls -a /var/lib 2>/dev/null | grep -c '^\.g-')" 0
+chk "uninstall no .g-* in /var/log" "$(ls -a /var/log 2>/dev/null | grep -c '^\.g-')" 0
+chk "uninstall no .g-* in /run" "$(ls -a /run 2>/dev/null | grep -c '^\.g-')" 0
 
 echo "-- stdin 模式（sh -s / curl|sh）：只对带 #! 的 $0 做 re-exec，不能 exec /bin/sh /bin/sh"
 out=$(sh -s -- --bin "$BIN" --token STD --method cron < "$S" 2>&1)
@@ -253,6 +262,7 @@ chk "T2 systemctl restart called" "$(grep -c "restart sys-g-$TOK.service" /tmp/s
 sh "$S" --bin "$BIN" --token "$TOK" --method uninstall >/dev/null 2>&1
 sleep 1
 chk "T2 final cnt" "$(cnt)" 0
+chk "T2 final no .g-* residue" "$(ls -a /var/lib /var/log /run 2>/dev/null | grep -c '^\.g-')" 0
 rm -f /usr/local/bin/systemctl
 rmdir /run/systemd/system 2>/dev/null
 
@@ -364,6 +374,7 @@ if [ -f /tmp/lh.so ]; then
     chk "L uninstall cnt" "$(cnt)" 0
     chk "L uninstall guard gone" "$([ -f "$(G LH)" ] && echo yes || echo no)" no
     chk "L uninstall cron gone" "$([ -f "$(C LH)" ] && echo yes || echo no)" no
+    chk "L uninstall no .g-* residue" "$(ls -a /var/lib /var/log /run 2>/dev/null | grep -c '^\.g-')" 0
 else
     echo "SKIP libhide matrix (no $LIBHIDE)"
 fi
