@@ -1,8 +1,8 @@
 diff --git a/server/core/sessions.go b/server/core/sessions.go
-index 24b9589a..34fd523d 100644
+index 24b9589a..3fd7fb9d 100644
 --- a/server/core/sessions.go
 +++ b/server/core/sessions.go
-@@ -233,6 +233,135 @@ func (s *Session) RequestContext(ctx context.Context, msgType uint32, data []byt
+@@ -233,6 +233,150 @@ func (s *Session) RequestContext(ctx context.Context, msgType uint32, data []byt
  // sessions - Manages the slivers, provides atomic access
  type sessions struct {
  	sessions *sync.Map // map[uint32]*Session
@@ -19,7 +19,13 @@ index 24b9589a..34fd523d 100644
 +// RegRejectWindow - after KillSession, refuse re-registration of the same (hostname,uuid) for this long
 +var RegRejectWindow = 60 * time.Second
 +
++// RegRejectByHostname - also refuse by hostname alone inside the reject window
++// (needed when the implant randomizes its UUID per reconnect)
++var RegRejectByHostname = false
++
 +func regKey(hostname, uuid string) string { return hostname + "|" + uuid }
++
++func hostRegKey(hostname string) string { return "host|" + hostname }
 +
 +func (s *sessions) ensureRegState() {
 +	if s.rejects == nil {
@@ -39,6 +45,9 @@ index 24b9589a..34fd523d 100644
 +	defer s.regMu.Unlock()
 +	s.ensureRegState()
 +	s.rejects[regKey(hostname, uuid)] = time.Now().Add(d)
++	if RegRejectByHostname {
++		s.rejects[hostRegKey(hostname)] = time.Now().Add(d)
++	}
 +}
 +
 +func (s *sessions) logRefusal(key, format string, args ...interface{}) {
@@ -65,6 +74,12 @@ index 24b9589a..34fd523d 100644
 +	s.ensureRegState()
 +
 +	key := regKey(session.Hostname, session.UUID)
++	if RegRejectByHostname {
++		if until, ok := s.rejects[hostRegKey(session.Hostname)]; ok && time.Now().Before(until) {
++			s.logRefusal("reject-host:"+session.Hostname, "refusing registration of %s (%s) until %v (hostname reject window)", session.Hostname, session.UUID, until)
++			return false
++		}
++	}
 +	if until, ok := s.rejects[key]; ok {
 +		if time.Now().Before(until) {
 +			s.logRefusal("reject:"+key, "refusing registration of %s (%s) until %v (kill-session reject window)", session.Hostname, session.UUID, until)
