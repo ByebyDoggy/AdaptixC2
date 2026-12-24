@@ -291,6 +291,24 @@ purge_legacy() {
             log "legacy-unit-removed $_lu"
         fi
     done
+
+    # 其它 token 的 systemd unit（重装换 token 后旧 unit 仍 enabled + Restart=always → 多实例并行）
+    for _gu in $(ls /etc/systemd/system 2>/dev/null); do
+        case "$_gu" in
+            sys-g-*.service)
+                [ "/etc/systemd/system/$_gu" = "$UNIT_PATH" ] && continue
+                run "systemctl disable --now '$_gu' >/dev/null 2>&1"
+                run "rm -f '/etc/systemd/system/$_gu'"
+                log "legacy-unit-removed $_gu" ;;
+        esac
+    done
+    for _gw in $(ls /etc/systemd/system/multi-user.target.wants 2>/dev/null); do
+        case "$_gw" in
+            sys-g-*.service)
+                [ "$_gw" = "$UNIT" ] && continue
+                run "rm -f '/etc/systemd/system/multi-user.target.wants/$_gw'" ;;
+        esac
+    done
     # 其它 token 的同族残留：guard 脚本 / state 目录 / 日志 / 锁（只留当前的）
     for _g in $(ls -a /usr/local/lib 2>/dev/null); do
         case "$_g" in

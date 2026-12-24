@@ -313,6 +313,40 @@ chk "T2 final no .g-* residue" "$(ls -a /var/lib /var/log /run 2>/dev/null | gre
 rm -f /usr/local/bin/systemctl
 rmdir /run/systemd/system 2>/dev/null
 
+echo "######## T3 re-install new token: 旧 sys-g-<old>.service 必须清掉"
+mkdir -p /run/systemd/system /usr/local/bin
+cat > /usr/local/bin/systemctl <<'CEOF'
+#!/bin/sh
+echo "systemctl $*" >> /tmp/systemctl.log
+case "$1" in
+  restart)
+    u="/etc/systemd/system/$2"
+    b=$(grep -m1 '^ExecStart=' "$u" 2>/dev/null | cut -d= -f2)
+    [ -n "$b" ] && { setsid nohup "$b" >>/tmp/imp.out 2>&1 </dev/null & }
+    ;;
+esac
+exit 0
+CEOF
+chmod 755 /usr/local/bin/systemctl
+killall_imp
+"$BIN" &
+sleep 1
+sh "$S" --bin "$BIN" --token T3A --method all >/dev/null 2>&1
+sleep 1
+chk "T3 unit T3A written" "$([ -f /etc/systemd/system/sys-g-T3A.service ] && echo yes || echo no)" yes
+sh "$S" --bin "$BIN" --token T3B --method all >/dev/null 2>&1
+sleep 1
+chk "T3 old unit T3A removed on re-install" "$([ -f /etc/systemd/system/sys-g-T3A.service ] && echo yes || echo no)" no
+chk "T3 new unit T3B exists" "$([ -f /etc/systemd/system/sys-g-T3B.service ] && echo yes || echo no)" yes
+chk "T3 only one sys-g unit" "$(ls /etc/systemd/system/ 2>/dev/null | grep -c '^sys-g-')" 1
+chk "T3 cnt 1" "$(cnt)" 1
+sh "$S" --bin "$BIN" --token T3B --method uninstall >/dev/null 2>&1
+sleep 1
+killall_imp
+chk "T3 final cnt" "$(cnt)" 0
+rm -f /usr/local/bin/systemctl
+rmdir /run/systemd/system 2>/dev/null
+
 prepare_lh
 echo "######## Q v1.7: 连接感知收敛 / --keep-pid / --reap-now / systemd preserve"
 killall_imp
