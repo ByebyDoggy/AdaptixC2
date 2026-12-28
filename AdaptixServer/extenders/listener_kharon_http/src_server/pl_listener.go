@@ -137,6 +137,7 @@ func (m *ModuleExtender) HandlerEditListenerData(name string, listenerObject any
 			conf.Addresses = listener.Config.Addresses
 			conf.OnionHost = listener.Config.OnionHost
 			conf.TorBinary = listener.Config.TorBinary
+			conf.TorProxy = listener.Config.TorProxy
 			if err = applyTor(listener.Name, &conf); err != nil {
 				return listenerData, customdData, false
 			}

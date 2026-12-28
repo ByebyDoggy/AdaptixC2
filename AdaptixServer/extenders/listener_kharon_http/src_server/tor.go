@@ -26,7 +26,10 @@ var (
 func applyTor(name string, conf *HTTPConfig) error {
 	switch conf.TorMode {
 	case "managed":
-		tp, err := torutil.Start(conf.TorBinary, filepath.Join(ListenerDataDir, "tor-"+name), 0, conf.PortBind, conf.PortBind, torWait)
+		if !torutil.ValidProxy(conf.TorProxy) {
+			return errors.New("tor_proxy must be host:port")
+		}
+		tp, err := torutil.StartWithProxy(conf.TorBinary, filepath.Join(ListenerDataDir, "tor-"+name), 0, conf.PortBind, conf.PortBind, conf.TorProxy, torWait)
 		if err != nil {
 			return err
 		}

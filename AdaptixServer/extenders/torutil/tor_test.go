@@ -9,9 +9,29 @@ import (
 	"time"
 )
 
+func TestWriteTorrcProxy(t *testing.T) {
+	dir := t.TempDir()
+	p, err := WriteTorrc(dir, 19050, 8080, 8080, "127.0.0.1:7899")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	for _, want := range []string{"HTTPSProxy 127.0.0.1:7899", "SocksPort 127.0.0.1:19050"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("torrc missing %q:\n%s", want, b)
+		}
+	}
+	if strings.Contains(string(b), "HTTPSProxy  ") {
+		t.Fatal("empty proxy must not be written")
+	}
+	if _, err := WriteTorrc(dir, 0, 80, 80, "bad proxy"); err == nil {
+		t.Fatal("expected invalid proxy error")
+	}
+}
+
 func TestWriteTorrc(t *testing.T) {
 	dir := t.TempDir()
-	p, err := WriteTorrc(dir, 0, 8080, 8080)
+	p, err := WriteTorrc(dir, 0, 8080, 8080, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +50,7 @@ func TestWriteTorrc(t *testing.T) {
 		}
 	}
 	// different hidden/local ports (e.g. onion:80 -> loopback 4444)
-	if _, err := WriteTorrc(t.TempDir(), 19050, 80, 4444); err != nil {
+	if _, err := WriteTorrc(t.TempDir(), 19050, 80, 4444, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -76,6 +96,12 @@ func TestStartFakeBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := Start(stub, dir, 0, 8080, 8080, 5*time.Second)
+	if p == nil {
+		t.Fatal("nil process")
+	}
+	if _, err := StartWithProxy(stub, t.TempDir(), 0, 8080, 8080, "bad proxy", time.Second); err == nil {
+		t.Fatal("expected invalid proxy error")
+	}
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}

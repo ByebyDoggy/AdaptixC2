@@ -83,3 +83,10 @@ func TestApplyTorExternalRewritesProfile(t *testing.T) {
 		t.Fatalf("profile not rewritten: %s", raw)
 	}
 }
+
+func TestApplyTorRejectsBadProxy(t *testing.T) {
+	err := applyTor("m", &HTTPConfig{HostBind: "0.0.0.0", PortBind: 4444, TorMode: "managed", TorProxy: "not a proxy"})
+	if err == nil || !strings.Contains(err.Error(), "tor_proxy") {
+		t.Fatalf("expected tor_proxy validation error, got %v", err)
+	}
+}

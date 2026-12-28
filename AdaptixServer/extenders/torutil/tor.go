@@ -6,9 +6,11 @@ package torutil
 import (
 	"bytes"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -48,16 +50,37 @@ func OnionAddress(onion string, port int) string {
 	return fmt.Sprintf("%s:%d", onion, port)
 }
 
+// ValidProxy reports whether s is "" or a "host:port" usable as tor HTTPSProxy.
+func ValidProxy(s string) bool {
+	if s == "" {
+		return true
+	}
+	h, p, err := net.SplitHostPort(s)
+	if err != nil || h == "" {
+		return false
+	}
+	n, err := strconv.Atoi(p)
+	return err == nil && n > 0 && n <= 65535
+}
+
 // WriteTorrc renders a minimal torrc. hiddenPort is the port clients use on the onion
 // address (e.g. 80); localPort is the loopback port the listener actually binds.
 // socksPort 0 disables the SOCKS port (the server side only needs the hidden service).
-func WriteTorrc(dir string, socksPort, hiddenPort, localPort int) (string, error) {
+// proxy ("host:port") makes tor reach the Tor network through an HTTP CONNECT proxy.
+func WriteTorrc(dir string, socksPort, hiddenPort, localPort int, proxy string) (string, error) {
+	if !ValidProxy(proxy) {
+		return "", fmt.Errorf("torutil: invalid proxy %q (want host:port)", proxy)
+	}
 	socks := "SocksPort 0"
 	if socksPort > 0 {
 		socks = fmt.Sprintf("SocksPort 127.0.0.1:%d", socksPort)
 	}
-	rc := fmt.Sprintf("DataDirectory %s\n%s\nHiddenServiceDir %s\nHiddenServicePort %d 127.0.0.1:%d\nLog notice file %s\n",
-		filepath.Join(dir, "data"), socks, filepath.Join(dir, "hidden_service"), hiddenPort, localPort, filepath.Join(dir, "tor.log"))
+	rcProxy := ""
+	if proxy != "" {
+		rcProxy = fmt.Sprintf("HTTPSProxy %s\n", proxy)
+	}
+	rc := fmt.Sprintf("DataDirectory %s\n%s\n%sHiddenServiceDir %s\nHiddenServicePort %d 127.0.0.1:%d\nLog notice file %s\n",
+		filepath.Join(dir, "data"), socks, rcProxy, filepath.Join(dir, "hidden_service"), hiddenPort, localPort, filepath.Join(dir, "tor.log"))
 	p := filepath.Join(dir, "torrc")
 	if err := os.WriteFile(p, []byte(rc), 0o600); err != nil {
 		return "", err
@@ -104,13 +127,19 @@ func logTail(dir string) string {
 
 // Start launches `bin -f <torrc>` and blocks until the onion address is published.
 func Start(bin, dir string, socksPort, hiddenPort, localPort int, wait time.Duration) (*Process, error) {
+	return StartWithProxy(bin, dir, socksPort, hiddenPort, localPort, "", wait)
+}
+
+// StartWithProxy is Start with an outbound HTTP CONNECT proxy ("host:port") for tor, for
+// hosts that can only reach the Internet through a local proxy (e.g. mainland China).
+func StartWithProxy(bin, dir string, socksPort, hiddenPort, localPort int, proxy string, wait time.Duration) (*Process, error) {
 	if bin == "" {
 		bin = "tor"
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	rc, err := WriteTorrc(dir, socksPort, hiddenPort, localPort)
+	rc, err := WriteTorrc(dir, socksPort, hiddenPort, localPort, proxy)
 	if err != nil {
 		return nil, err
 	}

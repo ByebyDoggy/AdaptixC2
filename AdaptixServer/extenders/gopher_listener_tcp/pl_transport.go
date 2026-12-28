@@ -63,6 +63,7 @@ type TransportConfig struct {
 	TorMode   string `json:"tor_mode"`
 	TorBinary string `json:"tor_binary"`
 	OnionHost string `json:"onion_host"`
+	TorProxy  string `json:"tor_proxy"` // "host:port" HTTP CONNECT proxy for tor (hosts without direct Internet)
 	Tor       bool   `json:"tor"`
 
 	Protocol string `json:"protocol"`

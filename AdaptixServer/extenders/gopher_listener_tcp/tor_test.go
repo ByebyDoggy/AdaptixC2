@@ -39,3 +39,10 @@ func TestApplyTorDisabled(t *testing.T) {
 		t.Fatalf("plain listener must stay untouched: %+v", conf)
 	}
 }
+
+func TestApplyTorRejectsBadProxy(t *testing.T) {
+	err := applyTor("m", &TransportConfig{HostBind: "0.0.0.0", PortBind: 4444, TorMode: "managed", TorProxy: "not a proxy"})
+	if err == nil || !strings.Contains(err.Error(), "tor_proxy") {
+		t.Fatalf("expected tor_proxy validation error, got %v", err)
+	}
+}
