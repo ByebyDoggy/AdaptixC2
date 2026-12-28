@@ -11,3 +11,7 @@ require (
 	github.com/stretchr/testify v1.11.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 )
+
+require github.com/ByebeDoggy/adaptix-torutil v0.0.0
+
+replace github.com/ByebeDoggy/adaptix-torutil => ../torutil

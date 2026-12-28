@@ -56,6 +56,15 @@ type TransportConfig struct {
 	ErrorAnswer string `json:"error_answer"`
 	Timeout     int    `json:"timeout"`
 
+	// Tor mode: expose this listener as a v3 hidden service. "managed" launches tor via
+	// torutil; "external" reuses an existing onion (onion_host). The extender forces a
+	// loopback bind and rewrites callback_addresses to "<onion>:<port_bind>"; the "tor"
+	// flag tells agent builders to dial through SOCKS5.
+	TorMode   string `json:"tor_mode"`
+	TorBinary string `json:"tor_binary"`
+	OnionHost string `json:"onion_host"`
+	Tor       bool   `json:"tor"`
+
 	Protocol string `json:"protocol"`
 }
 

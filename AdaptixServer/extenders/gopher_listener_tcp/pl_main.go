@@ -76,10 +76,22 @@ func (p *PluginListener) Create(name string, config string, customData []byte) (
 		conf.Callback_addresses = strings.TrimSuffix(conf.Callback_addresses, ", ")
 
 		conf.Protocol = "tcp"
+
+		if err = applyTor(name, &conf); err != nil {
+			return nil, listenerData, customdData, err
+		}
 	} else {
 		err = json.Unmarshal(customData, &conf)
 		if err != nil {
 			return nil, listenerData, customdData, err
+		}
+
+		// Restored after a teamserver restart: re-launch tor for managed listeners. The
+		// hidden-service directory persists under ListenerDataDir, so the onion stays the same.
+		if conf.TorMode == "managed" {
+			if err = applyTor(name, &conf); err != nil {
+				return nil, listenerData, customdData, err
+			}
 		}
 	}
 
@@ -143,6 +155,14 @@ func (l *Listener) Edit(config string) (adaptix.ListenerData, []byte, error) {
 	conf.Callback_addresses = strings.ReplaceAll(conf.Callback_addresses, "\n", ", ")
 	conf.Callback_addresses = strings.TrimSuffix(conf.Callback_addresses, ", ")
 
+	// Tor mode owns the bind address and the callback address; changing it requires stop/create.
+	if conf.TorMode != l.transport.Config.TorMode {
+		return listenerData, customdData, errors.New("tor_mode cannot be changed with listener edit; stop and create the listener again")
+	}
+	if l.transport.Config.Tor {
+		conf.Callback_addresses = l.transport.Config.Callback_addresses
+	}
+
 	l.transport.Config.Callback_addresses = conf.Callback_addresses
 	l.transport.Config.TcpBanner = conf.TcpBanner
 	l.transport.Config.ErrorAnswer = conf.ErrorAnswer
@@ -173,9 +193,13 @@ func (l *Listener) Edit(config string) (adaptix.ListenerData, []byte, error) {
 func (l *Listener) Stop() error {
 	/// START CODE HERE
 
-	return l.transport.Stop()
+	stopTor(l.transport.Name)
+
+	err := l.transport.Stop()
 
 	/// END CODE HERE
+
+	return err
 }
 
 func (l *Listener) GetProfile() ([]byte, error) {
