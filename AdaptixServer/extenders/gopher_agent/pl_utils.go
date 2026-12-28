@@ -26,6 +26,10 @@ type Profile struct {
 	ChainID       int64  `msgpack:"chain_id"`
 	ChainContract string `msgpack:"chain_contract"`
 	ChainPollSec  int    `msgpack:"chain_poll_sec"`
+
+	TorEnabled   bool   `msgpack:"tor_enabled"`
+	TorSocksHost string `msgpack:"tor_socks_host"`
+	TorSocksPort int    `msgpack:"tor_socks_port"`
 }
 
 type SessionInfo struct {

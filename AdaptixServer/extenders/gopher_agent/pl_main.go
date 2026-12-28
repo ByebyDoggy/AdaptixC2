@@ -259,6 +259,9 @@ type GenerateConfig struct {
 	ChainID          int64  `json:"chain_id"`
 	ChainContract    string `json:"chain_contract"`
 	ChainPollSec     int    `json:"chain_poll_sec"`
+	TorEnabled       bool   `json:"tor_enabled"`
+	TorSocksHost     string `json:"tor_socks_host"`
+	TorSocksPort     int    `json:"tor_socks_port"`
 }
 
 var SrcPath = "src_gopher"
@@ -339,6 +342,18 @@ func (p *PluginAgent) GenerateProfiles(profile adaptix.BuildProfile) ([][]byte, 
 				}
 			}
 
+			// Tor mode: the listener's "tor" flag (set by the extender for tor_mode listeners)
+			// turns on SOCKS5 dialing unless the operator set tor_enabled explicitly.
+			torFromListener, _ := listenerMap["tor"].(bool)
+			torHost := generateConfig.TorSocksHost
+			if torHost == "" {
+				torHost = "127.0.0.1"
+			}
+			torPort := generateConfig.TorSocksPort
+			if torPort <= 0 {
+				torPort = 9050
+			}
+
 			profile := Profile{
 				Type:        uint(agentWatermark),
 				Addresses:   addresses,
@@ -355,6 +370,10 @@ func (p *PluginAgent) GenerateProfiles(profile adaptix.BuildProfile) ([][]byte, 
 				ChainID:       generateConfig.ChainID,
 				ChainContract: generateConfig.ChainContract,
 				ChainPollSec:  generateConfig.ChainPollSec,
+
+				TorEnabled:   generateConfig.TorEnabled || torFromListener,
+				TorSocksHost: torHost,
+				TorSocksPort: torPort,
 			}
 			profileData, _ = msgpack.Marshal(profile)
 
