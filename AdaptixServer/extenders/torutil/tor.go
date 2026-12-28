@@ -1,0 +1,115 @@
+// Package torutil manages a tor process that exposes a loopback TCP listener as a v3
+// hidden service. It is shared by the listener extenders (gopher/beacon/kharon) so each
+// "tor_mode" listener owns one tor process, one torrc and one hidden-service directory.
+package torutil
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// Process is a managed tor instance.
+type Process struct {
+	cmd   *exec.Cmd
+	dir   string
+	onion string
+}
+
+// Onion returns the published v3 onion hostname (without port).
+func (p *Process) Onion() string { return p.onion }
+
+// Dir returns the tor state directory (torrc, data, hidden_service, tor.log).
+func (p *Process) Dir() string { return p.dir }
+
+// IsOnion reports whether s is a syntactically valid v3 onion hostname (56 base32 chars + ".onion").
+func IsOnion(s string) bool {
+	if !strings.HasSuffix(s, ".onion") {
+		return false
+	}
+	h := strings.TrimSuffix(s, ".onion")
+	if len(h) != 56 {
+		return false
+	}
+	for _, c := range h {
+		if !(c >= 'a' && c <= 'z') && !(c >= '2' && c <= '7') {
+			return false
+		}
+	}
+	return true
+}
+
+// OnionAddress joins an onion hostname and the port clients should use ("host:port").
+func OnionAddress(onion string, port int) string {
+	return fmt.Sprintf("%s:%d", onion, port)
+}
+
+// WriteTorrc renders a minimal torrc. hiddenPort is the port clients use on the onion
+// address (e.g. 80); localPort is the loopback port the listener actually binds.
+// socksPort 0 disables the SOCKS port (the server side only needs the hidden service).
+func WriteTorrc(dir string, socksPort, hiddenPort, localPort int) (string, error) {
+	rc := fmt.Sprintf("DataDirectory %s\nSocksPort 127.0.0.1:%d\nHiddenServiceDir %s\nHiddenServicePort %d 127.0.0.1:%d\nLog notice file %s\n",
+		filepath.Join(dir, "data"), socksPort, filepath.Join(dir, "hidden_service"), hiddenPort, localPort, filepath.Join(dir, "tor.log"))
+	p := filepath.Join(dir, "torrc")
+	if err := os.WriteFile(p, []byte(rc), 0o600); err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+// WaitOnion blocks until <dir>/hidden_service/hostname contains a valid v3 onion address.
+func WaitOnion(dir string, wait time.Duration) (string, error) {
+	hp := filepath.Join(dir, "hidden_service", "hostname")
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(hp); err == nil {
+			s := strings.TrimSpace(string(b))
+			if IsOnion(s) {
+				return s, nil
+			}
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return "", fmt.Errorf("torutil: no hidden_service/hostname under %s within %s (see tor.log)", dir, wait)
+}
+
+// Start launches `bin -f <torrc>` and blocks until the onion address is published.
+func Start(bin, dir string, socksPort, hiddenPort, localPort int, wait time.Duration) (*Process, error) {
+	if bin == "" {
+		bin = "tor"
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	rc, err := WriteTorrc(dir, socksPort, hiddenPort, localPort)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(bin, "-f", rc)
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("torutil: start %s: %w", bin, err)
+	}
+	p := &Process{cmd: cmd, dir: dir}
+	onion, err := WaitOnion(dir, wait)
+	if err != nil {
+		_ = p.Stop()
+		return nil, err
+	}
+	p.onion = onion
+	return p, nil
+}
+
+// Stop kills the tor process. Safe to call multiple times or on a nil Process.
+func (p *Process) Stop() error {
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return nil
+	}
+	_ = p.cmd.Process.Kill()
+	_, _ = p.cmd.Process.Wait()
+	_ = p.cmd.Wait()
+	p.cmd = nil
+	return nil
+}

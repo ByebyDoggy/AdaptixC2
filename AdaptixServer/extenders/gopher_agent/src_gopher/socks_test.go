@@ -75,12 +75,12 @@ func TestSocks5Dial_DomainAtyp(t *testing.T) {
 	proxy, got := mockSocks5(t, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, err := socks5Dial(ctx, proxy, "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz.onion:4444")
+	conn, err := socks5Dial(ctx, proxy, "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion:4444")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
 	defer conn.Close()
-	if host, port := got.get(); host != "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz.onion" || port != 4444 {
+	if host, port := got.get(); host != "abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion" || port != 4444 {
 		t.Fatalf("target = %q:%d", host, port)
 	}
 	if _, err := conn.Write([]byte("ping")); err != nil {
