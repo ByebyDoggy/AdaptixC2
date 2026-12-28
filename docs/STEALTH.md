@@ -1,0 +1,117 @@
+# Stealth transports: Tor hidden services, on-chain endpoint redundancy, Kharon
+
+This document describes the three transport-hardening features added to this fork and how
+to use them from the teamserver, the agent builders and the MCP server.
+
+## 1. Tor hidden services (`tor_mode` on existing listeners)
+
+No new listener type: every supported listener (`GopherTCP`, `KharonHTTP`) can be exposed
+as a Tor v3 hidden service through three config fields:
+
+| field | meaning |
+|---|---|
+| `tor_mode` | `managed` (the teamserver launches tor and owns the process) or `external` (reuse an existing onion) |
+| `tor_binary` | tor binary for `managed` (default: `tor` on `PATH`) |
+| `onion_host` | 56-character v3 onion for `external` |
+
+Effects (applied by the extender, enforced on create/restore):
+
+* the listener binds `127.0.0.1` only — nothing except tor can reach it;
+* the callback address handed to agents becomes `<onion>:<port_bind>`;
+* `managed` state lives under `<listener data dir>/tor-<listener name>/` (`torrc`, `data/`,
+  `hidden_service/`, `tor.log`, `tor.stderr`); the onion survives teamserver restarts
+  because the hidden-service directory is reused;
+* `tor_mode` cannot be changed with *listener edit* — stop and create the listener again.
+
+The server needs `tor` installed (`apt-get install -y tor` on Debian). A fresh data
+directory bootstraps into the Tor network in 10–60 s; the create call blocks until the
+onion address is published.
+
+### gopher (Linux) agents
+
+gopher dials every callback (tcp, mTLS, ws/wss) through a SOCKS5 proxy when Tor mode is
+on. Agent config fields:
+
+| field | default | meaning |
+|---|---|---|
+| `tor_enabled` | `false` | dial through SOCKS5; automatically `true` when the listener has `tor_mode` |
+| `tor_socks_host` | `127.0.0.1` | SOCKS5 host **on the target** |
+| `tor_socks_port` | `9050` | `9050` = tor service, `9150` = Tor Browser |
+
+The target therefore needs a running tor (service or Tor Browser). Onion names are sent to
+the proxy as domain names (ATYP 3) and resolved by Tor; nothing is resolved locally.
+
+### Kharon (Windows) beacons
+
+Kharon's HTTP beacon uses WinINet, which has no SOCKS support, so beacon-side Tor is not
+available yet; `tor_mode` on `KharonHTTP` still hides the server (onion callback) for
+operators who route the beacon through a system proxy. Beacon-side Tor for Windows is
+planned (Phase 4 of the stealth plan).
+
+## 2. On-chain endpoint redundancy (`DomainRegistry` v2)
+
+`contracts/contracts/DomainRegistry.sol` keeps the v1 API (`domain()`, `enabled()`, ...)
+and adds:
+
+* `endpoints()` — up to 16 full callback addresses (`xyz.onion:4444`, `wss://host/ws?k=..`);
+* `setEndpoints(string[])` — owner write; `domain` is re-synced to the host of
+  `endpoints[0]` so v1 gophers keep following the first entry;
+* `DomainRegistryProxy` — ERC-1967 proxy + UUPS `upgradeTo` so the logic can be upgraded.
+
+Deploy on Sepolia with the proxy (`PROXY=true`) and give agents the **proxy** address:
+
+```bash
+cd contracts && npm install
+export ETH_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com ETH_OWNER_KEY=0x...
+DOMAIN=abc.onion ENABLED=true ENDPOINTS=abc.onion:4444,wss://tcp.example.com/ws?k=1 PROXY=true \
+  npx hardhat run scripts/deploy.js --network sepolia
+CONTRACT_ADDRESS=<proxy> ENDPOINTS=new.onion:4444 npx hardhat run scripts/set-endpoints.js --network sepolia
+```
+
+gopher behaviour (`src_gopher/chain.go`): with `chain_enabled` the gopher polls
+`endpoints()` every `chain_poll_sec` and rotates through the list; an RPC error keeps the
+previous list; an empty list falls back to the embedded callback addresses; a changed list
+closes the active connection so the next check-in uses the new addresses. v1 contracts
+(no `endpoints()`) still work through the legacy `domain()` rewrite.
+
+MCP tools: `chain_info(contract, chain_id, rpc_urls)` and
+`chain_publish(contract, endpoints, chain_id, key_env, rpc_urls)` (signs only when the
+environment variable named by `key_env` holds the owner key; otherwise returns calldata).
+
+## 3. Kharon malleable HTTP listener
+
+`extenders/listener_kharon_http` and `extenders/agent_kharon` are vendored from
+[entropy-z/Kharon](https://github.com/entropy-z/Kharon) at `699ece7`. Local changes:
+
+* the `[DEBUG]`/`DEBUG:` prints that echoed profile and agent configuration to the
+  teamserver console were removed;
+* `\xHH` conversion now applies to `header`, `format`, `parameter` and `cookie` fields
+  (upstream computed the bytes but assigned the unconverted string);
+* `tor_mode` support as described above.
+
+Build on Linux with the teamserver toolchain (plugins are Linux-only):
+
+```bash
+cd AdaptixServer
+make -C extenders/listener_kharon_http && cp extenders/listener_kharon_http/dist/*.so extenders/listener_kharon_http/
+make -C extenders/agent_kharon plugin && cp extenders/agent_kharon/dist/agent_kharon.so extenders/agent_kharon/
+make -C extenders/agent_kharon agent        # needs nasm + clang (beacon sources)
+```
+
+## 4. Tests
+
+```bash
+# gopher + torutil + listeners (Go)
+cd AdaptixServer/extenders/gopher_agent/src_gopher && GOWORK=off go test ./...
+cd AdaptixServer/extenders/torutil && go test ./...            # Start() runs on Linux only
+cd AdaptixServer/extenders/gopher_listener_tcp && go test ./...
+cd AdaptixServer/extenders/listener_kharon_http && go test ./src_server/
+# contract
+cd contracts && npx hardhat test
+# MCP
+python -m pytest mcp/tests -q --ignore=mcp/tests/smoke_mcp.py
+# end-to-end (docker): gopher -> SOCKS5 -> onion -> teamserver
+docker run --rm -e GOPROXY=https://goproxy.cn,direct -v "$PWD/..:/w" \
+  -v adaptix-gomod:/go/pkg/mod -v adaptix-gocache:/root/.cache/go-build \
+  adaptix-builder:1.25.4 bash /w/build/stealth/e2e-gopher-tor.sh
+```

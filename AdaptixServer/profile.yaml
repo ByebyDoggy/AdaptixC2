@@ -18,7 +18,11 @@ Teamserver:
     - "extenders/gopher_listener_tcp/config.yaml"
     - "extenders/gopher_agent/config.yaml"
     - "extenders/filehost_listener/config.yaml"
+    - "extenders/listener_kharon_http/config.yaml"
+    - "extenders/agent_kharon/config.yaml"
   axscripts:
+    - "extenders/agent_kharon/ax_config.axs"
+    - "extenders/listener_kharon_http/ax_config.axs"
 #    - "Extension-Kit/extension-kit.axs"
   access_token_live_hours: 12
   refresh_token_live_hours: 168
