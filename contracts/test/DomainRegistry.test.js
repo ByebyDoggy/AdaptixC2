@@ -86,3 +86,77 @@ describe("DomainRegistry", function () {
     await expect(registry.transferOwnership(ethers.ZeroAddress)).to.be.revertedWith("zero owner");
   });
 });
+
+describe("DomainRegistry v2 endpoints", function () {
+  let registry;
+  let owner;
+  let other;
+
+  beforeEach(async function () {
+    [owner, other] = await ethers.getSigners();
+    const factory = await ethers.getContractFactory("DomainRegistry");
+    registry = await factory.deploy("tcp.example.com", true);
+    await registry.waitForDeployment();
+  });
+
+  it("stores endpoints and keeps legacy domain in sync", async function () {
+    await registry.setEndpoints(["abc.onion:4444", "wss://tcp2.example.com/ws?k=1"]);
+    expect(await registry.endpoints()).to.deep.equal(["abc.onion:4444", "wss://tcp2.example.com/ws?k=1"]);
+    expect(await registry.endpointCount()).to.equal(2n);
+    expect(await registry.domain()).to.equal("abc.onion"); // legacy agents follow endpoints[0]
+    expect(await registry.version()).to.equal(2n);
+    const [endpoints, domain, enabled, version] = await registry.getConfigV2();
+    expect(endpoints).to.deep.equal(["abc.onion:4444", "wss://tcp2.example.com/ws?k=1"]);
+    expect(domain).to.equal("abc.onion");
+    expect(enabled).to.equal(true);
+    expect(version).to.equal(2n);
+  });
+
+  it("clearing endpoints leaves the legacy domain untouched", async function () {
+    await registry.setEndpoints(["abc.onion:4444"]);
+    await registry.setEndpoints([]);
+    expect(await registry.endpointCount()).to.equal(0n);
+    expect(await registry.domain()).to.equal("abc.onion");
+    expect(await registry.version()).to.equal(3n);
+  });
+
+  it("rejects malformed or too many endpoints", async function () {
+    await expect(registry.setEndpoints([""])).to.be.revertedWith("invalid endpoint");
+    await expect(registry.setEndpoints(["has space.example:4444"])).to.be.revertedWith("invalid endpoint");
+    await expect(registry.setEndpoints(["plainhost"])).to.be.revertedWith("invalid endpoint");
+    await expect(registry.setEndpoints(new Array(17).fill("a.onion:80"))).to.be.revertedWith("too many endpoints");
+  });
+
+  it("only the owner sets endpoints", async function () {
+    await expect(registry.connect(other).setEndpoints(["x.onion:80"])).to.be.revertedWith("not owner");
+  });
+
+  it("upgrades behind an ERC-1967 proxy and keeps state", async function () {
+    const factory = await ethers.getContractFactory("DomainRegistry");
+    const impl = await factory.deploy("", false);
+    await impl.waitForDeployment();
+    const initData = factory.interface.encodeFunctionData("initialize", ["a.onion", true, ["a.onion:80"]]);
+    const proxyFactory = await ethers.getContractFactory("DomainRegistryProxy");
+    const proxy = await proxyFactory.deploy(await impl.getAddress(), initData);
+    await proxy.waitForDeployment();
+    const reg = factory.attach(await proxy.getAddress());
+    expect(await reg.owner()).to.equal(owner.address);
+    expect(await reg.domain()).to.equal("a.onion");
+    expect(await reg.endpoints()).to.deep.equal(["a.onion:80"]);
+
+    // re-initialization through the proxy is rejected (guard runs before the body)
+    await expect(reg.initialize("c.onion", true, [])).to.be.revertedWith("initialized");
+
+    await reg.setEndpoints(["b.onion:4444"]);
+    const impl2Factory = await ethers.getContractFactory("DomainRegistryV2ForTest");
+    const impl2 = await impl2Factory.deploy();
+    await impl2.waitForDeployment();
+    await expect(reg.upgradeTo(await impl2.getAddress())).to.emit(reg, "Upgraded");
+    expect(await impl2Factory.attach(await proxy.getAddress()).ping()).to.equal(42n);
+    expect(await reg.endpoints()).to.deep.equal(["b.onion:4444"]);
+
+    // direct calls on the implementation are rejected
+    await expect(impl.upgradeTo(await impl2.getAddress())).to.be.revertedWith("not proxy");
+    expect(await reg.proxiableUUID()).to.equal("0x52d1902d37057f7f0dc911b97b0e8a0d21bf6ad3f6a3bd0b6bd0a5c1ee0e2b0d");
+  });
+});

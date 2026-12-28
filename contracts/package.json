@@ -6,8 +6,12 @@
   "scripts": {
     "test": "hardhat test",
     "deploy:bsc": "hardhat run scripts/deploy.js --network bscTestnet",
+    "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia",
     "set-domain:bsc": "hardhat run scripts/set-domain.js --network bscTestnet",
-    "read:bsc": "hardhat run scripts/read-config.js --network bscTestnet"
+    "set-endpoints:bsc": "hardhat run scripts/set-endpoints.js --network bscTestnet",
+    "set-endpoints:sepolia": "hardhat run scripts/set-endpoints.js --network sepolia",
+    "read:bsc": "hardhat run scripts/read-config.js --network bscTestnet",
+    "read:sepolia": "hardhat run scripts/read-config.js --network sepolia"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-chai-matchers": "^2.1.2",

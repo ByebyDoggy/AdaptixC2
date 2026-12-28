@@ -1,6 +1,10 @@
 require("@nomicfoundation/hardhat-ethers");
 require("@nomicfoundation/hardhat-chai-matchers");
 
+// Owner keys are read from the environment at run time and must never be committed.
+const sepoliaKey = process.env.ETH_OWNER_KEY || process.env.SEPOLIA_OWNER_KEY || null;
+const bscKey = process.env.BSC_OWNER_KEY || null;
+
 module.exports = {
   solidity: {
     version: "0.8.24",
@@ -8,10 +12,20 @@ module.exports = {
   },
   networks: {
     hardhat: {},
+    anvilLocal: {
+      url: process.env.ANVIL_RPC_URL || "http://127.0.0.1:8545",
+      chainId: 31337,
+      accounts: process.env.ANVIL_OWNER_KEY ? [process.env.ANVIL_OWNER_KEY] : []
+    },
+    sepolia: {
+      url: process.env.ETH_RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com",
+      chainId: 11155111,
+      accounts: sepoliaKey ? [sepoliaKey] : []
+    },
     bscTestnet: {
       url: process.env.BSC_RPC_URL || "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
       chainId: 97,
-      accounts: process.env.BSC_OWNER_KEY ? [process.env.BSC_OWNER_KEY] : []
+      accounts: bscKey ? [bscKey] : []
     }
   }
 };
