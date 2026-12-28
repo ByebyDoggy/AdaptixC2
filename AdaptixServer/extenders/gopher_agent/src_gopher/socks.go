@@ -91,7 +91,9 @@ func socks5Dial(ctx context.Context, socksAddr, addr string) (net.Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("socks5: dial proxy: %w", err)
 	}
-	deadline := time.Now().Add(20 * time.Second)
+	// Tor's first contact with an onion can take 30-60s (descriptor fetch through slow
+	// relays/proxies), so the SOCKS5 CONNECT gets a generous handshake deadline.
+	deadline := time.Now().Add(60 * time.Second)
 	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
 		deadline = dl
 	}
