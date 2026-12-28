@@ -39,17 +39,26 @@ func abiEncodeBool(v bool) string {
 }
 
 type mockChain struct {
-	mu      sync.Mutex
-	domain  string
-	enabled bool
-	fail    bool
-	chainID string
+	mu            sync.Mutex
+	domain        string
+	enabled       bool
+	fail          bool
+	chainID       string
+	endpoints     []string
+	endpointsFail bool // models a v1 contract where endpoints() does not exist (eth_call reverts)
 }
 
 func (m *mockChain) set(domain string, enabled bool) {
 	m.mu.Lock()
 	m.domain = domain
 	m.enabled = enabled
+	m.mu.Unlock()
+}
+
+func (m *mockChain) setEndpoints(eps []string, fail bool) {
+	m.mu.Lock()
+	m.endpoints = eps
+	m.endpointsFail = fail
 	m.mu.Unlock()
 }
 
@@ -99,6 +108,8 @@ func (m *mockChain) handler(w http.ResponseWriter, r *http.Request) {
 		fail := m.fail
 		domain := m.domain
 		enabled := m.enabled
+		endpoints := append([]string(nil), m.endpoints...)
+		endpointsFail := m.endpointsFail
 		m.mu.Unlock()
 
 		if fail {
@@ -124,6 +135,12 @@ func (m *mockChain) handler(w http.ResponseWriter, r *http.Request) {
 			writeResult(abiEncodeString(domain))
 		case selectorHex(chainSigEnabled):
 			writeResult(abiEncodeBool(enabled))
+		case selectorHex(chainSigEndpoints):
+			if endpointsFail {
+				writeError("execution reverted") // v1 contract: no endpoints()
+				return
+			}
+			writeResult(abiEncodeStringArray(endpoints))
 		default:
 			writeError("unknown selector")
 		}

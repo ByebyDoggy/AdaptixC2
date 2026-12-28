@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,13 +21,15 @@ import (
 )
 
 const (
-	chainSigDomain  = "domain()"
-	chainSigEnabled = "enabled()"
+	chainSigDomain    = "domain()"
+	chainSigEnabled   = "enabled()"
+	chainSigEndpoints = "endpoints()" // DomainRegistry v2: string[] of full callback addresses
 
 	chainDefaultPoll = 60 * time.Second
 	chainMinPoll     = 15 * time.Second
 	chainHTTPTimeout = 10 * time.Second
 	chainMaxBody     = 1 << 20
+	chainMaxEndpoint = 16
 )
 
 type chainResolverConfig struct {
@@ -37,6 +41,8 @@ type chainResolverConfig struct {
 
 // chainResolver polls an owner-controlled DomainRegistry contract and rewrites
 // the host of wss:// / ws:// callback URLs. Embedded URLs remain the fallback.
+// v2 contracts additionally expose endpoints() (full callback addresses); when
+// present and enabled, Addresses() returns them instead of the embedded list.
 type chainResolver struct {
 	cfg    chainResolverConfig
 	client *http.Client
@@ -44,6 +50,7 @@ type chainResolver struct {
 	mu         sync.RWMutex
 	enabled    bool
 	domain     string
+	endpoints  []string
 	lastErr    string
 	lastGood   string
 	lastUpdate time.Time
@@ -129,6 +136,53 @@ func (r *chainResolver) refresh() {
 	}
 
 	r.apply(domain, enabled)
+
+	// v2: endpoints() is optional. A missing function (v1 contract) or a flaky RPC keeps
+	// the previously resolved list; an empty list falls back to the embedded addresses.
+	if eps, err := r.callStringArray(chainSigEndpoints); err == nil {
+		r.setEndpoints(eps)
+	}
+}
+
+// setEndpoints stores the validated on-chain endpoint list; a changed list closes the
+// active connection so the main loop reconnects using the new addresses.
+func (r *chainResolver) setEndpoints(eps []string) {
+	if len(eps) > chainMaxEndpoint {
+		return
+	}
+	for _, e := range eps {
+		if !validChainEndpoint(e) {
+			return
+		}
+	}
+
+	r.mu.Lock()
+	if slices.Equal(r.endpoints, eps) {
+		r.mu.Unlock()
+		return
+	}
+	r.endpoints = append([]string(nil), eps...)
+	r.mu.Unlock()
+
+	r.closeActiveConn()
+}
+
+// Addresses returns the effective callback list: the on-chain endpoints when the
+// resolver is enabled and has any, otherwise the embedded addresses.
+func (r *chainResolver) Addresses(embedded []string) []string {
+	if r == nil {
+		return embedded
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if r.enabled && len(r.endpoints) > 0 {
+		out := make([]string, len(r.endpoints))
+		copy(out, r.endpoints)
+		return out
+	}
+	return embedded
 }
 
 func (r *chainResolver) apply(domain string, enabled bool) {
@@ -185,7 +239,13 @@ func (r *chainResolver) Rewrite(addr string) string {
 
 	r.mu.RLock()
 	enabled, domain := r.enabled, r.domain
+	hasEndpoints := len(r.endpoints) > 0
 	r.mu.RUnlock()
+
+	if hasEndpoints {
+		// v2: the on-chain list already holds full callback addresses.
+		return addr
+	}
 
 	if !enabled || !validChainHost(domain) {
 		return addr
@@ -221,9 +281,11 @@ func (r *chainResolver) SetActiveConn(conn net.Conn, dialAddr string) bool {
 
 	r.mu.RLock()
 	enabled, domain := r.enabled, r.domain
+	hasEndpoints := len(r.endpoints) > 0
 	r.mu.RUnlock()
 
-	if enabled && validChainHost(domain) {
+	// v2 endpoints are full addresses chosen by the operator: any dialed endpoint is accepted.
+	if enabled && !hasEndpoints && validChainHost(domain) {
 		if u, err := url.Parse(dialAddr); err == nil && (u.Scheme == "wss" || u.Scheme == "ws") {
 			if !strings.EqualFold(u.Hostname(), domain) {
 				_ = conn.Close()
@@ -317,6 +379,64 @@ func (r *chainResolver) callBool(signature string) (bool, error) {
 	}
 
 	return decodeABIBool(data)
+}
+
+func (r *chainResolver) callStringArray(signature string) ([]string, error) {
+	raw, err := r.ethCall(signature)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := hex.DecodeString(strings.TrimPrefix(raw, "0x"))
+	if err != nil {
+		return nil, fmt.Errorf("abi: invalid hex: %w", err)
+	}
+
+	return decodeABIStringArray(data)
+}
+
+// decodeABIStringArray decodes a string[] return value:
+// word(arrayOffset) | word(count) | word(elemOffset)... | word(len) padded-bytes ...
+// Element offsets are relative to the word right after the count.
+func decodeABIStringArray(data []byte) ([]string, error) {
+	if len(data) < 64 || len(data)%32 != 0 {
+		return nil, errors.New("abi: string[] data too short")
+	}
+
+	word := func(i int) uint64 {
+		v := new(big.Int).SetBytes(data[i : i+32])
+		if !v.IsUint64() {
+			return math.MaxUint64
+		}
+		return v.Uint64()
+	}
+
+	arr := word(0)
+	if arr%32 != 0 || arr+32 > uint64(len(data)) {
+		return nil, errors.New("abi: string[] offset out of range")
+	}
+	count := word(int(arr))
+	if count > chainMaxEndpoint {
+		return nil, errors.New("abi: too many endpoints")
+	}
+
+	out := make([]string, 0, count)
+	for i := uint64(0); i < count; i++ {
+		elemHead := arr + 32 + 32*i
+		if elemHead+32 > uint64(len(data)) {
+			return nil, errors.New("abi: element head out of range")
+		}
+		strOff := arr + 32 + word(int(elemHead))
+		if strOff+32 > uint64(len(data)) {
+			return nil, errors.New("abi: element offset out of range")
+		}
+		size := word(int(strOff))
+		if size > 253 || strOff+32+size > uint64(len(data)) {
+			return nil, errors.New("abi: element length out of range")
+		}
+		out = append(out, string(data[strOff+32:strOff+32+size]))
+	}
+	return out, nil
 }
 
 func (r *chainResolver) ethCall(signature string) (string, error) {
@@ -496,4 +616,23 @@ func validChainHost(host string) bool {
 	}
 
 	return true
+}
+
+// validChainEndpoint mirrors the contract-side validation for endpoints():
+// 3..253 printable ASCII bytes, no whitespace, at least one ':' or '/'.
+func validChainEndpoint(s string) bool {
+	if len(s) < 3 || len(s) > 253 {
+		return false
+	}
+	sep := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x21 || c > 0x7e {
+			return false
+		}
+		if c == ':' || c == '/' {
+			sep = true
+		}
+	}
+	return sep
 }

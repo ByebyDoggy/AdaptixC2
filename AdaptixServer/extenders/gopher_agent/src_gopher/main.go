@@ -167,7 +167,14 @@ func main() {
 			conn net.Conn
 		)
 
-		addr := profile.Addresses[addrIndex]
+		addrs := profile.Addresses
+		if resolver != nil {
+			addrs = resolver.Addresses(addrs)
+		}
+		if len(addrs) == 0 {
+			addrs = profile.Addresses
+		}
+		addr := addrs[addrIndex%len(addrs)]
 		if resolver != nil {
 			addr = resolver.Rewrite(addr)
 		}

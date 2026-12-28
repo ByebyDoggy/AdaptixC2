@@ -21,7 +21,14 @@ func dialJobConn() (net.Conn, error) {
 		return nil, errors.New("no callback address in profile")
 	}
 
-	addr := profile.Addresses[0]
+	addrs := profile.Addresses
+	if activeResolver != nil {
+		addrs = activeResolver.Addresses(addrs)
+	}
+	if len(addrs) == 0 {
+		addrs = profile.Addresses
+	}
+	addr := addrs[0]
 	if activeResolver != nil {
 		addr = activeResolver.Rewrite(addr)
 	}
