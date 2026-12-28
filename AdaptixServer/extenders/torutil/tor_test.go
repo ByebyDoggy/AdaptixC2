@@ -23,7 +23,7 @@ func TestWriteTorrc(t *testing.T) {
 		"HiddenServiceDir " + filepath.Join(dir, "hidden_service"),
 		"HiddenServicePort 8080 127.0.0.1:8080",
 		"DataDirectory " + filepath.Join(dir, "data"),
-		"SocksPort 127.0.0.1:0",
+		"SocksPort 0", // socksPort 0 disables the SOCKS port (bare "0" is tor syntax for disabled)
 	} {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("torrc missing %q:\n%s", want, b)

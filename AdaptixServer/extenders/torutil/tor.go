@@ -4,6 +4,7 @@
 package torutil
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -51,8 +52,12 @@ func OnionAddress(onion string, port int) string {
 // address (e.g. 80); localPort is the loopback port the listener actually binds.
 // socksPort 0 disables the SOCKS port (the server side only needs the hidden service).
 func WriteTorrc(dir string, socksPort, hiddenPort, localPort int) (string, error) {
-	rc := fmt.Sprintf("DataDirectory %s\nSocksPort 127.0.0.1:%d\nHiddenServiceDir %s\nHiddenServicePort %d 127.0.0.1:%d\nLog notice file %s\n",
-		filepath.Join(dir, "data"), socksPort, filepath.Join(dir, "hidden_service"), hiddenPort, localPort, filepath.Join(dir, "tor.log"))
+	socks := "SocksPort 0"
+	if socksPort > 0 {
+		socks = fmt.Sprintf("SocksPort 127.0.0.1:%d", socksPort)
+	}
+	rc := fmt.Sprintf("DataDirectory %s\n%s\nHiddenServiceDir %s\nHiddenServicePort %d 127.0.0.1:%d\nLog notice file %s\n",
+		filepath.Join(dir, "data"), socks, filepath.Join(dir, "hidden_service"), hiddenPort, localPort, filepath.Join(dir, "tor.log"))
 	p := filepath.Join(dir, "torrc")
 	if err := os.WriteFile(p, []byte(rc), 0o600); err != nil {
 		return "", err
@@ -61,6 +66,7 @@ func WriteTorrc(dir string, socksPort, hiddenPort, localPort int) (string, error
 }
 
 // WaitOnion blocks until <dir>/hidden_service/hostname contains a valid v3 onion address.
+// On timeout the error carries the last log lines so a misconfigured torrc is obvious.
 func WaitOnion(dir string, wait time.Duration) (string, error) {
 	hp := filepath.Join(dir, "hidden_service", "hostname")
 	deadline := time.Now().Add(wait)
@@ -73,7 +79,27 @@ func WaitOnion(dir string, wait time.Duration) (string, error) {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	return "", fmt.Errorf("torutil: no hidden_service/hostname under %s within %s (see tor.log)", dir, wait)
+	return "", fmt.Errorf("torutil: no hidden_service/hostname under %s within %s: %s", dir, wait, logTail(dir))
+}
+
+// logTail returns the last lines of tor.stderr (startup/config errors) and tor.log.
+func logTail(dir string) string {
+	var out []string
+	for _, name := range []string{"tor.stderr", "tor.log"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || len(bytes.TrimSpace(b)) == 0 {
+			continue
+		}
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		if len(lines) > 4 {
+			lines = lines[len(lines)-4:]
+		}
+		out = append(out, name+": "+strings.Join(lines, " | "))
+	}
+	if len(out) == 0 {
+		return "(no tor log written)"
+	}
+	return strings.Join(out, " ; ")
 }
 
 // Start launches `bin -f <torrc>` and blocks until the onion address is published.
@@ -88,7 +114,15 @@ func Start(bin, dir string, socksPort, hiddenPort, localPort int, wait time.Dura
 	if err != nil {
 		return nil, err
 	}
+	// tor only writes tor.log after the config parses; keep its stderr for config errors
+	errFile, err := os.OpenFile(filepath.Join(dir, "tor.stderr"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer errFile.Close()
 	cmd := exec.Command(bin, "-f", rc)
+	cmd.Stdout = errFile
+	cmd.Stderr = errFile
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("torutil: start %s: %w", bin, err)
 	}
