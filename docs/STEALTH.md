@@ -78,8 +78,12 @@ closes the active connection so the next check-in uses the new addresses. v1 con
 (no `endpoints()`) still work through the legacy `domain()` rewrite.
 
 MCP tools: `chain_info(contract, chain_id, rpc_urls)` and
-`chain_publish(contract, endpoints, chain_id, key_env, rpc_urls)` (signs only when the
-environment variable named by `key_env` holds the owner key; otherwise returns calldata).
+`chain_publish(contract, endpoints, chain_id, rpc_urls)`. The deployer/owner key is
+**configuration, not a parameter**: `chain_publish` reads it only from the server
+environment variable `ETH_OWNER_KEY` (put it in `/opt/adaptix-mcp/mcp.env`, chmod 600 —
+`start-mcp.sh` exports that file). Without it the tool returns calldata for an external
+wallet. `ETH_RPC_URLS` (comma separated) overrides the default public Sepolia RPCs.
+The Hardhat scripts and `chainctl` CLI use the same `ETH_OWNER_KEY` variable.
 
 ## 3. Kharon malleable HTTP listener
 

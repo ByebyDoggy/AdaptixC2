@@ -2,7 +2,7 @@ require("@nomicfoundation/hardhat-ethers");
 require("@nomicfoundation/hardhat-chai-matchers");
 
 // Owner keys are read from the environment at run time and must never be committed.
-const sepoliaKey = process.env.ETH_OWNER_KEY || process.env.SEPOLIA_OWNER_KEY || null;
+const sepoliaKey = process.env.ETH_OWNER_KEY || null; // the registry owner/deployer key, env only
 const bscKey = process.env.BSC_OWNER_KEY || null;
 
 module.exports = {
