@@ -84,6 +84,13 @@ type Profile struct {
 	ChainID       int64  `msgpack:"chain_id"`
 	ChainContract string `msgpack:"chain_contract"`
 	ChainPollSec  int    `msgpack:"chain_poll_sec"`
+
+	// Tor mode: every TCP/TLS/WS dial goes through the SOCKS5 proxy on the target
+	// (127.0.0.1:9050 = tor service, 127.0.0.1:9150 = Tor Browser). Onion addresses
+	// are resolved by Tor (domain-name ATYP), never locally.
+	TorEnabled   bool   `msgpack:"tor_enabled"`
+	TorSocksHost string `msgpack:"tor_socks_host"`
+	TorSocksPort int    `msgpack:"tor_socks_port"`
 }
 
 type SessionInfo struct {

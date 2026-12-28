@@ -1,9 +1,8 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/binary"
 	"gopher/functions"
 	"gopher/utils"
@@ -172,26 +171,13 @@ func main() {
 		if resolver != nil {
 			addr = resolver.Rewrite(addr)
 		}
+		ctx := context.Background()
 		if strings.HasPrefix(addr, "wss://") || strings.HasPrefix(addr, "ws://") {
 			conn, err = dialWebSocket(addr)
 		} else if profile.UseSSL {
-			cert, certerr := tls.X509KeyPair(profile.SslCert, profile.SslKey)
-			if certerr != nil {
-				continue
-			}
-
-			caCertPool := x509.NewCertPool()
-			caCertPool.AppendCertsFromPEM(profile.CaCert)
-
-			config := &tls.Config{
-				Certificates:       []tls.Certificate{cert},
-				RootCAs:            caCertPool,
-				InsecureSkipVerify: true,
-			}
-			conn, err = tls.Dial("tcp4", addr, config)
-
+			conn, err = dialTLS(ctx, addr)
 		} else {
-			conn, err = net.Dial("tcp4", addr)
+			conn, err = dialTCP(ctx, addr)
 		}
 		if err != nil {
 			continue

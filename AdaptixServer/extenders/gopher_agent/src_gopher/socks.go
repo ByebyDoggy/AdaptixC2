@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -10,6 +12,53 @@ import (
 	"strconv"
 	"time"
 )
+
+// socksAddr returns the profile's SOCKS5 proxy address ("host:port") with defaults applied.
+func socksAddr() string {
+	h := profile.TorSocksHost
+	if h == "" {
+		h = "127.0.0.1"
+	}
+	p := profile.TorSocksPort
+	if p == 0 {
+		p = 9050
+	}
+	return net.JoinHostPort(h, strconv.Itoa(p))
+}
+
+// dialTCP connects to addr ("host:port"): through the profile's SOCKS5 proxy when Tor
+// mode is enabled, otherwise a direct IPv4 TCP connection.
+func dialTCP(ctx context.Context, addr string) (net.Conn, error) {
+	if profile.TorEnabled {
+		return socks5Dial(ctx, socksAddr(), addr)
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp4", addr)
+}
+
+// dialTLS is dialTCP followed by the gopher's mutual-TLS handshake (client cert, CA pin, skip CN check).
+func dialTLS(ctx context.Context, addr string) (net.Conn, error) {
+	cert, err := tls.X509KeyPair(profile.SslCert, profile.SslKey)
+	if err != nil {
+		return nil, err
+	}
+	caCertPool := x509.NewCertPool()
+	caCertPool.AppendCertsFromPEM(profile.CaCert)
+	raw, err := dialTCP(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	tc := tls.Client(raw, &tls.Config{
+		Certificates:       []tls.Certificate{cert},
+		RootCAs:            caCertPool,
+		InsecureSkipVerify: true,
+	})
+	if err := tc.HandshakeContext(ctx); err != nil {
+		_ = raw.Close()
+		return nil, err
+	}
+	return tc, nil
+}
 
 // socks5Dial connects to addr ("host:port") through the SOCKS5 proxy at socksAddr ("host:port").
 // The target is sent as a domain name (ATYP 3) so Tor resolves .onion addresses itself.

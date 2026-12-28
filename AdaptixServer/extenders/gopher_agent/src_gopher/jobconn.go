@@ -1,8 +1,7 @@
 package main
 
 import (
-	"crypto/tls"
-	"crypto/x509"
+	"context"
 	"errors"
 	"net"
 	"strings"
@@ -31,23 +30,9 @@ func dialJobConn() (net.Conn, error) {
 		return dialWebSocket(addr)
 	}
 
+	ctx := context.Background()
 	if !profile.UseSSL {
-		return net.Dial("tcp4", addr)
+		return dialTCP(ctx, addr)
 	}
-
-	cert, err := tls.X509KeyPair(profile.SslCert, profile.SslKey)
-	if err != nil {
-		return nil, err
-	}
-
-	caCertPool := x509.NewCertPool()
-	caCertPool.AppendCertsFromPEM(profile.CaCert)
-
-	config := &tls.Config{
-		Certificates:       []tls.Certificate{cert},
-		RootCAs:            caCertPool,
-		InsecureSkipVerify: true,
-	}
-
-	return tls.Dial("tcp4", addr, config)
+	return dialTLS(ctx, addr)
 }
