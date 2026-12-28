@@ -74,9 +74,16 @@ func contains_hex_escapes(input string) bool {
 
 func (handler *HTTP) parse_json_callback(profileContent string) []Callback {
 	var jsonData map[string]interface{}
-	json.Unmarshal([]byte(profileContent), &jsonData)
+	if err := json.Unmarshal([]byte(profileContent), &jsonData); err != nil {
+		fmt.Printf("   listener '%s': invalid malleable profile JSON: %v\n", handler.Name, err)
+		return nil
+	}
 
-	callbacksRaw := jsonData["callbacks"].([]interface{})
+	callbacksRaw, ok := jsonData["callbacks"].([]interface{})
+	if !ok {
+		fmt.Printf("   listener '%s': malleable profile has no \"callbacks\" list\n", handler.Name)
+		return nil
+	}
 	var callbacks []Callback
 	var addresses []string
 

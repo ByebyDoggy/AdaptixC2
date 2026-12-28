@@ -43,10 +43,13 @@ the proxy as domain names (ATYP 3) and resolved by Tor; nothing is resolved loca
 
 ### Kharon (Windows) beacons
 
-Kharon's HTTP beacon uses WinINet, which has no SOCKS support, so beacon-side Tor is not
-available yet; `tor_mode` on `KharonHTTP` still hides the server (onion callback) for
-operators who route the beacon through a system proxy. Beacon-side Tor for Windows is
-planned (Phase 4 of the stealth plan).
+`tor_mode` on `KharonHTTP` rewrites the malleable profile itself: every callback's `hosts`
+list is replaced with `<onion>:<port_bind>` (the beacon connects to the profile hosts), the
+bind is forced to `127.0.0.1`, and the rewrite is re-applied on listener edit. `uploaded_file`
+must be the **base64** of the profile JSON (`profiles/example1.json` ...). Kharon's HTTP
+beacon uses WinINet, which has no SOCKS support, so beacon-side Tor is not available yet —
+the server side (onion callback) is hidden, but the beacon still connects from the target's
+own network. Beacon-side Tor for Windows is planned (Phase 4 of the stealth plan).
 
 ## 2. On-chain endpoint redundancy (`DomainRegistry` v2)
 
