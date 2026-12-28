@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -29,11 +30,22 @@ func socksAddr() string {
 // dialTCP connects to addr ("host:port"): through the profile's SOCKS5 proxy when Tor
 // mode is enabled, otherwise a direct IPv4 TCP connection.
 func dialTCP(ctx context.Context, addr string) (net.Conn, error) {
-	if profile.TorEnabled {
+	if viaSocks(addr) {
 		return socks5Dial(ctx, socksAddr(), addr)
 	}
 	var d net.Dialer
 	return d.DialContext(ctx, "tcp4", addr)
+}
+
+// viaSocks reports whether addr must be dialed through the SOCKS5 proxy: always for .onion
+// addresses (only Tor resolves them), otherwise only in tor_enabled mode. The on-chain
+// endpoint list may therefore mix onion and clearnet (wss://domain) callbacks.
+func viaSocks(addr string) bool {
+	if profile.TorEnabled {
+		return true
+	}
+	h, _, err := net.SplitHostPort(addr)
+	return err == nil && strings.HasSuffix(strings.ToLower(h), ".onion")
 }
 
 // dialTLS is dialTCP followed by the gopher's mutual-TLS handshake (client cert, CA pin, skip CN check).

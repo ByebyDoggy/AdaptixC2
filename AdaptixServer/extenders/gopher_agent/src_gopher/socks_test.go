@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"gopher/utils"
 )
 
 // mockTarget records what the mock SOCKS5 server received.
@@ -107,4 +109,19 @@ func TestSocks5Dial_Errors(t *testing.T) {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
+}
+
+func TestViaSocks(t *testing.T) {
+	profile = utils.Profile{}
+	if !viaSocks("abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion:4444") {
+		t.Fatal("onion addresses must always go through SOCKS5")
+	}
+	if viaSocks("10.0.0.1:4444") || viaSocks("c2.example.com:443") {
+		t.Fatal("clearnet addresses dial directly unless tor_enabled")
+	}
+	profile.TorEnabled = true
+	if !viaSocks("10.0.0.1:4444") {
+		t.Fatal("tor_enabled must route everything through SOCKS5")
+	}
+	profile = utils.Profile{}
 }
