@@ -118,3 +118,20 @@ docker run --rm -e GOPROXY=https://goproxy.cn,direct -v "$PWD/..:/w" \
   -v adaptix-gomod:/go/pkg/mod -v adaptix-gocache:/root/.cache/go-build \
   adaptix-builder:1.25.4 bash /w/build/stealth/e2e-gopher-tor.sh
 ```
+
+## 5. Targets that cannot reach Tor directly (mainland China)
+
+The teamserver side is solved by `tor_proxy` (tor bootstraps through an HTTP CONNECT proxy,
+e.g. Clash). For the **target** side there are three layers, in order of preference:
+
+1. **Remote SOCKS relay (works today, no target-side tor).** `tor_socks_host` may point at any
+   host, so run a relay tor on a host that can reach the Tor network
+   (`tor --SocksPort <relay-ip>:19050`) and restrict it with a firewall to the expected source
+   ranges. Targets set `tor_socks_host=<relay-ip>` and reach the onion through the relay.
+   The teamserver still only sees the hidden-service loopback address.
+2. **Target-side tor with bridges.** torutil already writes `HTTPSProxy`; a follow-up adds
+   `Bridge obfs4/snowflake` lines so a target-local tor can bootstrap where Tor is blocked.
+3. **Mixed endpoint list as fallback.** `endpoints()` may combine `xyz.onion:4444` with
+   `wss://cdn-domain/ws`; the gopher dials `.onion` entries through SOCKS5 and everything else
+   directly, so an operator can keep a clearnet (CDN-fronted) callback alive next to the onion
+   and drop it from the list once target-side Tor is available.
