@@ -280,6 +280,19 @@ func TestGlobalTorDefaults(t *testing.T) {
 	if err := validateChainConfig(bad); err == nil {
 		t.Fatal("expected tor_socks_host validation error")
 	}
+	for _, bad := range []string{"127.0.0.1:1080", "ftp://127.0.0.1:1080", "socks5+tls://127.0.0.1"} {
+		if err := validateChainConfig(profile.TsChainConfig{TorRelay: bad, PollSeconds: 60}); err == nil {
+			t.Fatalf("tor_relay %q must be rejected", bad)
+		}
+	}
+	for _, ok := range []string{"socks5+tls://u:p@103.85.227.64:1080", "socks5+tls://relay.example.com:1080", "socks5://10.0.0.1:1080", "http+tls://relay.example.com:443"} {
+		if err := validateChainConfig(profile.TsChainConfig{TorRelay: ok, PollSeconds: 60}); err != nil {
+			t.Fatalf("tor_relay %q must be accepted: %v", ok, err)
+		}
+	}
+	if err := validateChainConfig(profile.TsChainConfig{TorRelay: "socks5+tls://relay.example.com:1080", TorRelayPin: "abc", PollSeconds: 60}); err == nil {
+		t.Fatal("short tor_relay_pin must be rejected")
+	}
 	good := profile.TsChainConfig{TorProxy: "127.0.0.1:7899", TorSocksHost: "10.10.10.1", TorSocksPort: 9050, PollSeconds: 60}
 	if err := validateChainConfig(good); err != nil {
 		t.Fatalf("valid tor defaults rejected: %v", err)

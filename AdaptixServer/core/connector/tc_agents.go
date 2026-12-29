@@ -82,6 +82,12 @@ func (tc *TsConnector) injectChainConfig(agentName, config string) string {
 	if cfg.TorSocksPort > 0 {
 		defaults["tor_socks_port"] = cfg.TorSocksPort
 	}
+	if cfg.TorRelay != "" {
+		defaults["tor_dial_proxy"] = cfg.TorRelay
+		if cfg.TorRelayPin != "" {
+			defaults["tor_dial_pin"] = cfg.TorRelayPin
+		}
+	}
 
 	for key, value := range defaults {
 		if _, exists := values[key]; !exists {

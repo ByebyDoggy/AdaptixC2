@@ -131,6 +131,12 @@ type TsChainConfig struct {
 	TorSocksHost string `yaml:"tor_socks_host" json:"tor_socks_host"`
 	TorSocksPort int    `yaml:"tor_socks_port" json:"tor_socks_port"`
 	TorProxy     string `yaml:"tor_proxy" json:"tor_proxy"`
+
+	// Reusable relay for the embedded Tor client in generated gophers (tor_dial_proxy /
+	// tor_dial_pin): "socks5+tls://user:pass@host:port" (or plain socks5:// / http://) with an
+	// optional sha256 pin of the relay certificate. Empty means "not set".
+	TorRelay    string `yaml:"tor_relay" json:"tor_relay"`
+	TorRelayPin string `yaml:"tor_relay_pin" json:"tor_relay_pin"`
 }
 
 // TsChainStatus is the on-chain state read back through eth_call.

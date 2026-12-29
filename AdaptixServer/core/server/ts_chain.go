@@ -150,12 +150,38 @@ func (ts *Teamserver) TsChainCalldata(domain string) (string, error) {
 	return chainSelector("setDomain(string)") + hex.EncodeToString(encodeChainString(domain)), nil
 }
 
+// validateRelayURL accepts socks5://, socks5+tls://, http://, http+tls:// with host:port
+// (IP or domain) and optional user:pass@.
+func validateRelayURL(raw string) error {
+	i := strings.Index(raw, "://")
+	if i < 0 {
+		return errors.New("tor_relay must include a scheme (socks5+tls://...)")
+	}
+	kind := strings.ToLower(raw[:i])
+	switch kind {
+	case "socks5", "socks5+tls", "http", "http+tls", "https":
+	default:
+		return errors.New("tor_relay scheme must be socks5, socks5+tls, http or http+tls")
+	}
+	rest := raw[i+3:]
+	if at := strings.LastIndex(rest, "@"); at >= 0 {
+		rest = rest[at+1:]
+	}
+	host, port, err := net.SplitHostPort(rest)
+	if err != nil || port == "" || host == "" {
+		return errors.New("tor_relay must end with host:port (IP or domain)")
+	}
+	return nil
+}
+
 func normalizeChainConfig(cfg *profile.TsChainConfig) {
 	cfg.Domain = strings.TrimSpace(cfg.Domain)
 	cfg.RPC = strings.TrimSpace(cfg.RPC)
 	cfg.Contract = strings.TrimSpace(cfg.Contract)
 	cfg.TorSocksHost = strings.TrimSpace(cfg.TorSocksHost)
 	cfg.TorProxy = strings.TrimSpace(cfg.TorProxy)
+	cfg.TorRelay = strings.TrimSpace(cfg.TorRelay)
+	cfg.TorRelayPin = strings.ToLower(strings.TrimSpace(cfg.TorRelayPin))
 	if cfg.TorSocksPort < 0 || cfg.TorSocksPort > 65535 {
 		cfg.TorSocksPort = 0
 	}
@@ -200,6 +226,16 @@ func validateChainConfig(cfg profile.TsChainConfig) error {
 	if cfg.TorProxy != "" {
 		if _, port, err := net.SplitHostPort(cfg.TorProxy); err != nil || port == "" {
 			return errors.New("tor_proxy must be host:port")
+		}
+	}
+	if cfg.TorRelay != "" {
+		if err := validateRelayURL(cfg.TorRelay); err != nil {
+			return err
+		}
+	}
+	if cfg.TorRelayPin != "" {
+		if _, err := hex.DecodeString(cfg.TorRelayPin); err != nil || len(cfg.TorRelayPin) != 64 {
+			return errors.New("tor_relay_pin must be 64 hex characters (sha256 of the relay certificate)")
 		}
 	}
 	if cfg.TorSocksHost != "" && strings.ContainsAny(cfg.TorSocksHost, " /") {
