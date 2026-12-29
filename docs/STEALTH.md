@@ -113,6 +113,16 @@ in this mode; `tor_enabled` still forces *all* callbacks through Tor. Builds wit
 `-tags embedded_tor`; tor-go needs Go ≥ 1.26 so the builder sets `GOTOOLCHAIN=auto` (first build
 downloads the toolchain via `GOPROXY`).
 
+Upstream proxy / relay (`tor_dial_proxy`, GUI "Tor relay/proxy"): every connection of the
+embedded client (directory bootstrap **and** relay links) can go through
+`socks5://[user:pass@]host:port` or `http://host:port` (our tor-go fork
+`ByebyDoggy/tor-go` branch `adaptix` gives the bootstrap a dialer hook). Measured
+2026-12-29 from Shanghai: direct access to all directory authorities times out (IP block); a
+plain SOCKS5 relay in HK connects but the Tor TLS handshake is torn down within seconds
+(`first record does not look like a TLS handshake`) — the GFW fingerprints Tor TLS inside the
+plaintext tunnel. A plaintext relay is therefore **not** enough from CN; the relay leg needs
+its own TLS/obfuscation wrapper (`socks5+tls`, see below).
+
 Limits: the embedded client bootstraps **directly** to the directory authorities (tor-go has no
 upstream-proxy hook for the bootstrap yet), so it suits targets that can reach the Tor network.
 CN-side targets keep using the relay/SOCKS path (`tor_socks_host` → relay) or a local proxy until
