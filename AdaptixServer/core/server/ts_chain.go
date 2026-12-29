@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -153,6 +154,11 @@ func normalizeChainConfig(cfg *profile.TsChainConfig) {
 	cfg.Domain = strings.TrimSpace(cfg.Domain)
 	cfg.RPC = strings.TrimSpace(cfg.RPC)
 	cfg.Contract = strings.TrimSpace(cfg.Contract)
+	cfg.TorSocksHost = strings.TrimSpace(cfg.TorSocksHost)
+	cfg.TorProxy = strings.TrimSpace(cfg.TorProxy)
+	if cfg.TorSocksPort < 0 || cfg.TorSocksPort > 65535 {
+		cfg.TorSocksPort = 0
+	}
 
 	if cfg.PollSeconds == 0 {
 		cfg.PollSeconds = chainDefaultPoll
@@ -191,6 +197,14 @@ func validateChainConfig(cfg profile.TsChainConfig) error {
 		}
 	}
 
+	if cfg.TorProxy != "" {
+		if _, port, err := net.SplitHostPort(cfg.TorProxy); err != nil || port == "" {
+			return errors.New("tor_proxy must be host:port")
+		}
+	}
+	if cfg.TorSocksHost != "" && strings.ContainsAny(cfg.TorSocksHost, " /") {
+		return errors.New("tor_socks_host must be a host only")
+	}
 	if cfg.PollSeconds < chainMinPollSeconds || cfg.PollSeconds > chainMaxPollSeconds {
 		return fmt.Errorf("poll_seconds must be between %d and %d", chainMinPollSeconds, chainMaxPollSeconds)
 	}

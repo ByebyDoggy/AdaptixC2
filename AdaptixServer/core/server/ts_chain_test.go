@@ -265,3 +265,23 @@ func TestEncodeChainStringPadding(t *testing.T) {
 		t.Fatal("offset word incorrect")
 	}
 }
+
+func TestGlobalTorDefaults(t *testing.T) {
+	cfg := profile.TsChainConfig{TorSocksHost: " 10.10.10.1 ", TorProxy: " 127.0.0.1:7899 ", TorSocksPort: 99999}
+	normalizeChainConfig(&cfg)
+	if cfg.TorSocksHost != "10.10.10.1" || cfg.TorProxy != "127.0.0.1:7899" || cfg.TorSocksPort != 0 {
+		t.Fatalf("normalize tor fields = %+v", cfg)
+	}
+	bad := profile.TsChainConfig{TorProxy: "not-a-proxy"}
+	if err := validateChainConfig(bad); err == nil {
+		t.Fatal("expected tor_proxy validation error")
+	}
+	bad = profile.TsChainConfig{TorSocksHost: "host with space"}
+	if err := validateChainConfig(bad); err == nil {
+		t.Fatal("expected tor_socks_host validation error")
+	}
+	good := profile.TsChainConfig{TorProxy: "127.0.0.1:7899", TorSocksHost: "10.10.10.1", TorSocksPort: 9050, PollSeconds: 60}
+	if err := validateChainConfig(good); err != nil {
+		t.Fatalf("valid tor defaults rejected: %v", err)
+	}
+}

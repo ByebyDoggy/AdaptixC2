@@ -118,3 +118,20 @@ func TestStartFakeBinary(t *testing.T) {
 		t.Fatal("expected start failure for missing binary")
 	}
 }
+
+func TestProxyFromGlobals(t *testing.T) {
+	data := t.TempDir()
+	ld := filepath.Join(data, "listener")
+	_ = os.MkdirAll(ld, 0o755)
+	if ProxyFromGlobals(ld) != "" {
+		t.Fatal("missing file must give empty proxy")
+	}
+	_ = os.WriteFile(filepath.Join(data, GlobalConfigFileName), []byte(`{"tor_proxy":" 127.0.0.1:7899 ","rpc":"x"}`), 0o600)
+	if ProxyFromGlobals(ld) != "127.0.0.1:7899" {
+		t.Fatalf("got %q", ProxyFromGlobals(ld))
+	}
+	_ = os.WriteFile(filepath.Join(data, GlobalConfigFileName), []byte(`{"tor_proxy":"bad"}`), 0o600)
+	if ProxyFromGlobals(ld) != "" {
+		t.Fatal("invalid proxy must be ignored")
+	}
+}

@@ -76,6 +76,12 @@ func (tc *TsConnector) injectChainConfig(agentName, config string) string {
 		"chain_contract": cfg.Contract,
 		"chain_poll_sec": cfg.PollSeconds,
 	}
+	if cfg.TorSocksHost != "" {
+		defaults["tor_socks_host"] = cfg.TorSocksHost
+	}
+	if cfg.TorSocksPort > 0 {
+		defaults["tor_socks_port"] = cfg.TorSocksPort
+	}
 
 	for key, value := range defaults {
 		if _, exists := values[key]; !exists {

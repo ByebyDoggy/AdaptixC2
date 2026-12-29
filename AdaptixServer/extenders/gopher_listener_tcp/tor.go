@@ -23,6 +23,11 @@ var (
 // listener; with tor_mode=external it validates the operator-provided onion. Any other
 // tor_mode leaves conf untouched.
 func applyTor(name string, conf *TransportConfig) error {
+	// Reusable default: the server-side tor proxy comes from the global config unless set here.
+	if conf.TorProxy == "" {
+		conf.TorProxy = torutil.ProxyFromGlobals(ListenerDataDir)
+	}
+
 	switch conf.TorMode {
 	case "managed":
 		if !torutil.ValidProxy(conf.TorProxy) {

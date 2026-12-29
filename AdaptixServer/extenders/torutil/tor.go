@@ -5,6 +5,7 @@ package torutil
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -175,4 +176,29 @@ func (p *Process) Stop() error {
 	_ = p.cmd.Wait()
 	p.cmd = nil
 	return nil
+}
+
+// GlobalConfigFileName is the teamserver's global configuration file (chain + reusable
+// Tor defaults), stored next to the listener data directory.
+const GlobalConfigFileName = "chain.json"
+
+// ProxyFromGlobals returns the server-side tor HTTPSProxy ("host:port") from the teamserver's
+// global config, or "" when unset/invalid. listenerDataDir is the extenders' listener data
+// directory (<data>/listener); the file lives one level up.
+func ProxyFromGlobals(listenerDataDir string) string {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(listenerDataDir), GlobalConfigFileName))
+	if err != nil {
+		return ""
+	}
+	var cfg struct {
+		TorProxy string `json:"tor_proxy"`
+	}
+	if json.Unmarshal(data, &cfg) != nil {
+		return ""
+	}
+	cfg.TorProxy = strings.TrimSpace(cfg.TorProxy)
+	if !ValidProxy(cfg.TorProxy) {
+		return ""
+	}
+	return cfg.TorProxy
 }

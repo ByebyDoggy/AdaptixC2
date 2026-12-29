@@ -123,6 +123,14 @@ type TsChainConfig struct {
 	ChainID     int64  `yaml:"chain_id" json:"chain_id"`
 	Contract    string `yaml:"contract" json:"contract"`
 	PollSeconds int    `yaml:"poll_seconds" json:"poll_seconds"`
+
+	// Reusable Tor defaults (part of the same global config file/endpoint):
+	// target-side SOCKS5 for generated gophers and the server-side HTTPSProxy for
+	// managed hidden services. Empty/zero means "not set"; builders fall back to
+	// their built-in defaults (127.0.0.1:9050, direct Internet).
+	TorSocksHost string `yaml:"tor_socks_host" json:"tor_socks_host"`
+	TorSocksPort int    `yaml:"tor_socks_port" json:"tor_socks_port"`
+	TorProxy     string `yaml:"tor_proxy" json:"tor_proxy"`
 }
 
 // TsChainStatus is the on-chain state read back through eth_call.

@@ -24,6 +24,11 @@ var (
 // callback address list. tor_mode=managed starts (and registers) a tor process owned by this
 // listener; tor_mode=external validates the operator-provided onion. Other values: no-op.
 func applyTor(name string, conf *HTTPConfig) error {
+	// Reusable default: the server-side tor proxy comes from the global config unless set here.
+	if conf.TorProxy == "" {
+		conf.TorProxy = torutil.ProxyFromGlobals(ListenerDataDir)
+	}
+
 	switch conf.TorMode {
 	case "managed":
 		if !torutil.ValidProxy(conf.TorProxy) {
