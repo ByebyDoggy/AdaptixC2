@@ -39,3 +39,7 @@ contracts/cache/
 
 # Agent per-arch build scratch
 AdaptixServer/extenders/gopher_agent/src_gopher/build/
+
+# local client builds / crash captures
+AdaptixClient/cmake-build-*/
+AdaptixClient/crash-bt*.txt
