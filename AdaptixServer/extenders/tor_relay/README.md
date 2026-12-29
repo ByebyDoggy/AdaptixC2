@@ -6,7 +6,7 @@ TLS 1.3 (`tor_dial_proxy = socks5+tls://user:pass@host:port`), so the target's o
 connection looks like ordinary HTTPS; the relay never sees Tor keys or onion addresses.
 
     torrelay -listen 0.0.0.0:1080 -user axrelay -passfile /etc/torrelay/pass \
-             -acme relay.example.com -acme-cache /var/lib/torrelay/acme     # real certificate (domain)
+             -acme torrelay.sweeper.channel -acme-cache /var/lib/torrelay/acme  # Let's Encrypt (DNS-only A record)
     torrelay -listen 0.0.0.0:1080 -user axrelay -passfile /etc/torrelay/pass \
              -cert /etc/torrelay/relay.crt -key /etc/torrelay/relay.key      # self-signed (pin it)
     torrelay -listen 127.0.0.1:1080                                         # plain SOCKS5 (lab only)

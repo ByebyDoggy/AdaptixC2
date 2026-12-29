@@ -123,11 +123,13 @@ plain SOCKS5 relay in HK connects but the Tor TLS handshake is torn down within 
 plaintext tunnel. A plaintext relay is therefore **not** enough from CN; the relay leg needs
 its own TLS/obfuscation wrapper.
 
-**TLS-wrapped relay (`socks5+tls://`)** — the relay runs SOCKS5 inside TLS 1.3 (e.g. gost
-`-L=socks5+tls://user:pass@:1080?cert=...&key=...`); the payload sets `tor_dial_proxy` to
-`socks5+tls://user:pass@host:port` and `tor_dial_pin` to the SHA-256 (hex) of the relay
-certificate's DER (`openssl x509 -in relay.crt -outform DER | sha256sum`). The gopher dials the
-relay, verifies the pin, then speaks SOCKS5 inside; for the network this is one ordinary
+**TLS-wrapped relay (`socks5+tls://`)** — the relay is our own `extenders/tor_relay`
+(`torrelay`: SOCKS5 inside TLS 1.3, user/pass auth, self-signed or Let's Encrypt certificate;
+service file included; deployed on HK_dev as `torrelay.sweeper.channel:1080`); the payload sets `tor_dial_proxy` to
+`socks5+tls://user:pass@host:port` (IP or domain) and either `tor_dial_pin` = SHA-256 (hex) of
+the relay certificate's DER (self-signed relay, IP addresses require it) **or** no pin with a
+domain whose certificate is CA-signed (system roots verification). The gopher dials the relay,
+verifies, then speaks SOCKS5 inside; for the network this is one ordinary
 HTTPS-looking connection. Measured from Shanghai: bootstrap through the HK relay succeeds
 (`consensus OK in 17s`) and the gopher checks in through the onion service within ~45 s.
 
@@ -193,3 +195,7 @@ e.g. Clash). For the **target** side there are three layers, in order of prefere
    `wss://cdn-domain/ws`; the gopher dials `.onion` entries through SOCKS5 and everything else
    directly, so an operator can keep a clearnet (CDN-fronted) callback alive next to the onion
    and drop it from the list once target-side Tor is available.
+
+Relay defaults live in the global configuration (`tor_relay`, `tor_relay_pin`): every gopher
+build without explicit `tor_dial_proxy`/`tor_dial_pin` gets them. Production relay:
+`torrelay.sweeper.channel:1080` (Let's Encrypt, no pin needed).
