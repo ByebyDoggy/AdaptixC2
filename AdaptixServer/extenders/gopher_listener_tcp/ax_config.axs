@@ -34,6 +34,18 @@ function ListenerUI(mode_create)
     let buttonEncryptKey = form.create_button("Generate");
     buttonEncryptKey.setEnabled(mode_create)
 
+    let labelTorMode = form.create_label("Tor hidden service:");
+    let comboTorMode = form.create_combo();
+    comboTorMode.addItems(["(none)", "managed", "external"]);
+    let labelOnion = form.create_label("Onion host (external):");
+    let textOnion = form.create_textline();
+    textOnion.setPlaceholder("56-char v3 .onion");
+    let labelTorProxy = form.create_label("Tor proxy (host:port):");
+    let textTorProxy = form.create_textline();
+    textTorProxy.setPlaceholder("127.0.0.1:7899 (hosts without direct Internet)");
+    let labelTorBinary = form.create_label("Tor binary (managed):");
+    let textTorBinary = form.create_textline("tor");
+
     let checkMtls = form.create_check("Use mTLS");
     checkMtls.setEnabled(mode_create)
 
@@ -74,15 +86,32 @@ function ListenerUI(mode_create)
     layout.addWidget(labelEncryptKey,    5, 0, 1, 1);
     layout.addWidget(textlineEncryptKey, 5, 1, 1, 2);
     layout.addWidget(buttonEncryptKey,   5, 3, 1, 1);
-    layout.addWidget(checkMtls,          6, 0, 1, 1);
-    layout.addWidget(howButton,          6, 1, 1, 1);
-    layout.addWidget(caCertSelector,     6, 2, 1, 2);
-    layout.addWidget(srvKeySelector,     7, 0, 1, 2);
-    layout.addWidget(srvCertSelector,    7, 2, 1, 2);
-    layout.addWidget(clientKeySelector,  8, 0, 1, 2);
-    layout.addWidget(clientCertSelector, 8, 2, 1, 2);
+    layout.addWidget(labelTorMode,        6, 0, 1, 1);
+    layout.addWidget(comboTorMode,        6, 1, 1, 3);
+    layout.addWidget(labelOnion,          7, 0, 1, 1);
+    layout.addWidget(textOnion,           7, 1, 1, 3);
+    layout.addWidget(labelTorProxy,       8, 0, 1, 1);
+    layout.addWidget(textTorProxy,        8, 1, 1, 3);
+    layout.addWidget(labelTorBinary,      9, 0, 1, 1);
+    layout.addWidget(textTorBinary,       9, 1, 1, 3);
+    layout.addWidget(checkMtls,          10, 0, 1, 1);
+    layout.addWidget(howButton,          10, 1, 1, 1);
+    layout.addWidget(caCertSelector,     10, 2, 1, 2);
+    layout.addWidget(srvKeySelector,     11, 0, 1, 2);
+    layout.addWidget(srvCertSelector,    11, 2, 1, 2);
+    layout.addWidget(clientKeySelector,  12, 0, 1, 2);
+    layout.addWidget(clientCertSelector, 12, 2, 1, 2);
 
     form.connect(buttonEncryptKey, "clicked", function() { textlineEncryptKey.setText( ax.random_string(32, "hex") ); });
+
+    textOnion.setEnabled(false);
+    textTorProxy.setEnabled(false);
+    textTorBinary.setEnabled(false);
+    form.connect(comboTorMode, "currentTextChanged", function(text) {
+        textOnion.setEnabled(text === "external");
+        textTorProxy.setEnabled(text !== "(none)");
+        textTorBinary.setEnabled(text === "managed");
+    });
 
     form.connect(checkMtls, "stateChanged", function() {
         if(caCertSelector.getEnabled()) {
@@ -139,6 +168,10 @@ function ListenerUI(mode_create)
     container.put("server_key", srvKeySelector)
     container.put("client_cert", clientCertSelector)
     container.put("client_key", clientKeySelector)
+    container.put("tor_mode", comboTorMode)
+    container.put("onion_host", textOnion)
+    container.put("tor_proxy", textTorProxy)
+    container.put("tor_binary", textTorBinary)
 
     let panel = form.create_panel()
     panel.setLayout(layout)
@@ -146,7 +179,7 @@ function ListenerUI(mode_create)
     return {
         ui_panel: panel,
         ui_container: container,
-        ui_height: 650,
+        ui_height: 770,
         ui_width: 650
     }
 }

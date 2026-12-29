@@ -219,6 +219,36 @@ function GenerateUI(listeners_type)
     spinReconnCount.setRange(0, 1000000000);
     spinReconnCount.setValue(1000000000);
 
+    let hline2 = form.create_hline();
+
+    let labelTor = form.create_label("Tor / SOCKS5 (target side):");
+    let checkTor = form.create_check("Dial through SOCKS5 (auto-on for tor_mode listeners)");
+    let labelTorHost = form.create_label("SOCKS5 host (target):");
+    let textTorHost = form.create_textline("127.0.0.1");
+    let labelTorPort = form.create_label("SOCKS5 port (target):");
+    let spinTorPort = form.create_spin();
+    spinTorPort.setRange(1, 65535);
+    spinTorPort.setValue(9050);
+
+    let hline3 = form.create_hline();
+
+    let labelChain = form.create_label("On-chain callback list (DomainRegistry):");
+    let checkChain = form.create_check("Resolve endpoints from contract");
+    let labelChainRpc = form.create_label("RPC url:");
+    let textChainRpc = form.create_textline();
+    textChainRpc.setPlaceholder("https://ethereum-sepolia-rpc.publicnode.com");
+    let labelChainId = form.create_label("Chain id:");
+    let spinChainId = form.create_spin();
+    spinChainId.setRange(0, 1000000000);
+    spinChainId.setValue(11155111);
+    let labelChainContract = form.create_label("Contract (proxy):");
+    let textChainContract = form.create_textline();
+    textChainContract.setPlaceholder("0x...");
+    let labelChainPoll = form.create_label("Poll interval (sec):");
+    let spinChainPoll = form.create_spin();
+    spinChainPoll.setRange(15, 86400);
+    spinChainPoll.setValue(60);
+
     let layout = form.create_gridlayout();
     layout.addWidget(labelOS, 0, 0, 1, 1);
     layout.addWidget(comboOS, 0, 1, 1, 1);
@@ -232,6 +262,24 @@ function GenerateUI(listeners_type)
     layout.addWidget(textReconnTimeout, 5, 1, 1, 1);
     layout.addWidget(labelReconnCount, 6, 0, 1, 1);
     layout.addWidget(spinReconnCount, 6, 1, 1, 1);
+    layout.addWidget(hline2,            7, 0, 1, 2);
+    layout.addWidget(labelTor,          8, 0, 1, 1);
+    layout.addWidget(checkTor,          8, 1, 1, 1);
+    layout.addWidget(labelTorHost,      9, 0, 1, 1);
+    layout.addWidget(textTorHost,       9, 1, 1, 1);
+    layout.addWidget(labelTorPort,     10, 0, 1, 1);
+    layout.addWidget(spinTorPort,      10, 1, 1, 1);
+    layout.addWidget(hline3,           11, 0, 1, 2);
+    layout.addWidget(labelChain,       12, 0, 1, 1);
+    layout.addWidget(checkChain,       12, 1, 1, 1);
+    layout.addWidget(labelChainRpc,    13, 0, 1, 1);
+    layout.addWidget(textChainRpc,     13, 1, 1, 1);
+    layout.addWidget(labelChainId,     14, 0, 1, 1);
+    layout.addWidget(spinChainId,      14, 1, 1, 1);
+    layout.addWidget(labelChainContract, 15, 0, 1, 1);
+    layout.addWidget(textChainContract,  15, 1, 1, 1);
+    layout.addWidget(labelChainPoll,   16, 0, 1, 1);
+    layout.addWidget(spinChainPoll,    16, 1, 1, 1);
 
     form.connect(comboOS, "currentTextChanged", function(text) {
         if(text == "windows") {
@@ -255,6 +303,14 @@ function GenerateUI(listeners_type)
     container.put("reconn_timeout", textReconnTimeout)
     container.put("reconn_count", spinReconnCount)
     container.put("win7_support", checkWin7)
+    container.put("tor_enabled", checkTor)
+    container.put("tor_socks_host", textTorHost)
+    container.put("tor_socks_port", spinTorPort)
+    container.put("chain_enabled", checkChain)
+    container.put("chain_rpc", textChainRpc)
+    container.put("chain_id", spinChainId)
+    container.put("chain_contract", textChainContract)
+    container.put("chain_poll_sec", spinChainPoll)
 
     let panel = form.create_panel()
     panel.setLayout(layout)
@@ -262,7 +318,7 @@ function GenerateUI(listeners_type)
     return {
         ui_panel: panel,
         ui_container: container,
-        ui_height: 450,
+        ui_height: 760,
         ui_width: 550
     }
 }

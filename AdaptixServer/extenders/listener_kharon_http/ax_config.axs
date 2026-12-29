@@ -124,6 +124,44 @@ function ListenerUI(mode_create)
     layoutMain.addWidget(proxy_group,         8, 0, 1, 3);
     layoutMain.addWidget(ssl_group,            9, 0, 1, 3);
 
+    // Tor hidden service (server side): bind is forced to 127.0.0.1 and the malleable
+    // profile hosts are rewritten to <onion>:<port_bind>.
+    let labelTorMode = form.create_label("Tor hidden service:");
+    let comboTorMode = form.create_combo();
+    comboTorMode.addItems(["(none)", "managed", "external"]);
+    let labelOnion = form.create_label("Onion host (external):");
+    let textOnion = form.create_textline();
+    textOnion.setPlaceholder("56-char v3 .onion");
+    let labelTorProxy = form.create_label("Tor proxy (host:port):");
+    let textTorProxy = form.create_textline();
+    textTorProxy.setPlaceholder("127.0.0.1:7899 (hosts without direct Internet)");
+    let labelTorBinary = form.create_label("Tor binary (managed):");
+    let textTorBinary = form.create_textline("tor");
+    let tor_panel = form.create_panel();
+    let tor_layout = form.create_gridlayout();
+    tor_layout.addWidget(labelTorMode,   0, 0, 1, 1);
+    tor_layout.addWidget(comboTorMode,   0, 1, 1, 3);
+    tor_layout.addWidget(labelOnion,     1, 0, 1, 1);
+    tor_layout.addWidget(textOnion,      1, 1, 1, 3);
+    tor_layout.addWidget(labelTorProxy,  2, 0, 1, 1);
+    tor_layout.addWidget(textTorProxy,   2, 1, 1, 3);
+    tor_layout.addWidget(labelTorBinary, 3, 0, 1, 1);
+    tor_layout.addWidget(textTorBinary,  3, 1, 1, 3);
+    tor_panel.setLayout(tor_layout);
+    let tor_group = form.create_groupbox("Tor", true);
+    tor_group.setPanel(tor_panel);
+    tor_group.setChecked(false);
+    layoutMain.addWidget(tor_group,            10, 0, 1, 3);
+
+    textOnion.setEnabled(false);
+    textTorProxy.setEnabled(false);
+    textTorBinary.setEnabled(false);
+    form.connect(comboTorMode, "currentTextChanged", function(text) {
+        textOnion.setEnabled(text === "external");
+        textTorProxy.setEnabled(text !== "(none)");
+        textTorBinary.setEnabled(text === "managed");
+    });
+
     let panelMain = form.create_panel();
     panelMain.setLayout(layoutMain);
 
@@ -156,6 +194,10 @@ function ListenerUI(mode_create)
     // Trusted Host Headers
     container.put("trust_x_forwarded_host", checkTrustXForwardedHost);
     container.put("additional_trusted_hosts", textAdditionalTrustedHosts);
+    container.put("tor_mode", comboTorMode);
+    container.put("onion_host", textOnion);
+    container.put("tor_proxy", textTorProxy);
+    container.put("tor_binary", textTorBinary);
 
     let layout = form.create_hlayout();
     layout.addWidget(panelMain);
