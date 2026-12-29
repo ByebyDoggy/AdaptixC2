@@ -71,11 +71,11 @@ DialogChain::~DialogChain() = default;
 
 void DialogChain::createUI()
 {
-    this->setWindowTitle("C2 Domain / Chain");
-    this->resize(760, 380);
+    this->setWindowTitle("Global configuration");
+    this->resize(760, 520);
     this->setProperty("Main", "base");
 
-    auto* title = new QLabel("On-chain C2 domain resolver", this);
+    auto* title = new QLabel("Reusable defaults: on-chain callback resolver and Tor transport. Forms and builds use these values unless overridden per listener or payload.", this);
     QFont titleFont = title->font();
     titleFont.setBold(true);
     title->setFont(titleFont);
@@ -97,6 +97,14 @@ void DialogChain::createUI()
 
     pollSpin = new QSpinBox(this);
     pollSpin->setRange(15, 86400);
+
+    torSocksHostEdit = new QLineEdit(this);
+    torSocksHostEdit->setPlaceholderText("e.g. 127.0.0.1 (SOCKS5 on the target; empty = 127.0.0.1)");
+    torSocksPortSpin = new QSpinBox(this);
+    torSocksPortSpin->setRange(0, 65535);
+    torSocksPortSpin->setSpecialValueText("default (9050)");
+    torProxyEdit = new QLineEdit(this);
+    torProxyEdit->setPlaceholderText("host:port of the HTTP CONNECT proxy tor must use on this server (e.g. 127.0.0.1:7899)");
     pollSpin->setValue(60);
     pollSpin->setSuffix(" s");
 
@@ -133,6 +141,16 @@ void DialogChain::createUI()
     addRow("Chain ID", chainIdSpin);
     addRow("Contract", contractEdit);
     addRow("Poll interval", pollSpin);
+
+    auto* torTitle = new QLabel("Tor defaults", this);
+    QFont torFont = torTitle->font();
+    torFont.setBold(true);
+    torTitle->setFont(torFont);
+    layout->addWidget(torTitle, row, 0, 1, 2);
+    row++;
+    addRow("SOCKS5 host on targets", torSocksHostEdit);
+    addRow("SOCKS5 port on targets", torSocksPortSpin);
+    addRow("Tor proxy on this server", torProxyEdit);
 
     layout->addWidget(statusLabel, row, 0, 1, 2);
     row++;
@@ -172,6 +190,10 @@ void DialogChain::applyConfig(const QJsonObject &config)
 
     const int poll = config.value("poll_seconds").toInt(60);
     pollSpin->setValue(qBound(15, poll, 86400));
+
+    torSocksHostEdit->setText(config.value("tor_socks_host").toString());
+    torSocksPortSpin->setValue(qBound(0, config.value("tor_socks_port").toInt(0), 65535));
+    torProxyEdit->setText(config.value("tor_proxy").toString());
 }
 
 QJsonObject DialogChain::currentConfig() const
@@ -183,6 +205,9 @@ QJsonObject DialogChain::currentConfig() const
     cfg["chain_id"]     = chainIdSpin->value();
     cfg["contract"]     = contractEdit->text().trimmed();
     cfg["poll_seconds"] = pollSpin->value();
+    cfg["tor_socks_host"] = torSocksHostEdit->text().trimmed();
+    cfg["tor_socks_port"] = torSocksPortSpin->value();
+    cfg["tor_proxy"]      = torProxyEdit->text().trimmed();
     return cfg;
 }
 

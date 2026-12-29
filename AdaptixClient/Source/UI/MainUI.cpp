@@ -57,7 +57,7 @@ MainUI::MainUI()
     connect(settingsAction, &QAction::triggered, this, &MainUI::onSettings);
     menuSettings->addAction(settingsAction);
 
-    auto chainAction = new QAction("C2 Domain / Chain", this);
+    auto chainAction = new QAction("Global configuration", this);
     connect(chainAction, &QAction::triggered, this, &MainUI::onChainConfig);
     menuSettings->addAction(chainAction);
 

@@ -17,6 +17,9 @@ Q_OBJECT
     QSpinBox*    chainIdSpin  = nullptr;
     QSpinBox*    pollSpin     = nullptr;
     QCheckBox*   enabledCheck = nullptr;
+    QLineEdit*   torSocksHostEdit = nullptr;
+    QSpinBox*    torSocksPortSpin = nullptr;
+    QLineEdit*   torProxyEdit     = nullptr;
 
     QLabel*      statusLabel  = nullptr;
 
