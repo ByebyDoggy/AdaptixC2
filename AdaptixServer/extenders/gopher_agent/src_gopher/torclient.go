@@ -30,5 +30,8 @@ func configureEmbeddedTor(p *utils.Profile) {
 		port = port*10 + int(c-'0')
 	}
 	p.TorSocksHost, p.TorSocksPort = host, port
+	embeddedTorDialProxy = p.TorDialProxy
 }
 
+// embeddedTorDialProxy is the upstream proxy for the embedded client (set before it starts).
+var embeddedTorDialProxy string

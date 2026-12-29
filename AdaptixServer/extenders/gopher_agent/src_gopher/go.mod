@@ -3,8 +3,8 @@ module gopher
 go 1.26.12
 
 require (
+	github.com/ByebyDoggy/tor-go v0.1.186-0.20261229060850-1a835fe3c7af
 	github.com/creack/pty v1.1.24
-	github.com/cvsouth/tor-go v0.1.185
 	github.com/gabemarshall/pty v0.0.0-20220927143247-d84f0bb0c17e
 	github.com/gorilla/websocket v1.5.3
 	github.com/kbinani/screenshot v0.0.0-20250624051815-089614a94018

@@ -94,6 +94,9 @@ type Profile struct {
 	// TorEmbedded: the payload carries an in-process Tor client (tor-go); the SOCKS5 settings
 	// are filled in at start-up from it, so the target needs no tor service.
 	TorEmbedded bool `msgpack:"tor_embedded"`
+	// TorDialProxy: upstream proxy ("socks5://host:port" or "http://host:port", optional
+	// user:pass@) used for every connection of the embedded Tor client (bootstrap + relays).
+	TorDialProxy string `msgpack:"tor_dial_proxy"`
 }
 
 type SessionInfo struct {

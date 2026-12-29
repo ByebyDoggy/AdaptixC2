@@ -265,6 +265,9 @@ type GenerateConfig struct {
 	// TorEmbedded builds the payload with the in-process Tor client (tor-go): no tor service
 	// or extra binary on the target. Adds ~1.2 MB to the payload.
 	TorEmbedded      bool   `json:"tor_embedded"`
+	// TorDialProxy: upstream proxy for the embedded client (socks5://[user:pass@]host:port or
+	// http://host:port), e.g. a relay node abroad when the target cannot reach Tor directly.
+	TorDialProxy     string `json:"tor_dial_proxy"`
 }
 
 var SrcPath = "src_gopher"
@@ -378,6 +381,7 @@ func (p *PluginAgent) GenerateProfiles(profile adaptix.BuildProfile) ([][]byte, 
 				TorSocksHost: torHost,
 				TorSocksPort: torPort,
 				TorEmbedded:  generateConfig.TorEmbedded,
+				TorDialProxy: generateConfig.TorDialProxy,
 			}
 			profileData, _ = msgpack.Marshal(profile)
 

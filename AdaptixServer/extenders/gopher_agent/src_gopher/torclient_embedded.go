@@ -2,7 +2,7 @@
 
 package main
 
-// In-process Tor client ("embedded tor" transport) built on github.com/cvsouth/tor-go (MIT).
+// In-process Tor client ("embedded tor" transport) built on github.com/ByebyDoggy/tor-go (MIT).
 // Adapted from tor-go's socks/example_test.go: entry guards with a persistent state
 // directory, link pinning, consensus signature/freshness validation, a circuit pool and a
 // loopback SOCKS5 server. The gopher's existing SOCKS5 dialer sends .onion callbacks (and
@@ -20,14 +20,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/cvsouth/tor-go/circpool"
-	"github.com/cvsouth/tor-go/circuit"
-	"github.com/cvsouth/tor-go/descriptor"
-	"github.com/cvsouth/tor-go/directory"
-	"github.com/cvsouth/tor-go/link"
-	"github.com/cvsouth/tor-go/onion"
-	"github.com/cvsouth/tor-go/pathselect"
-	"github.com/cvsouth/tor-go/socks"
+	"github.com/ByebyDoggy/tor-go/circpool"
+	"github.com/ByebyDoggy/tor-go/circuit"
+	"github.com/ByebyDoggy/tor-go/descriptor"
+	"github.com/ByebyDoggy/tor-go/directory"
+	"github.com/ByebyDoggy/tor-go/link"
+	"github.com/ByebyDoggy/tor-go/onion"
+	"github.com/ByebyDoggy/tor-go/pathselect"
+	"github.com/ByebyDoggy/tor-go/socks"
 )
 
 const (
@@ -63,6 +63,9 @@ func runEmbeddedTor() (string, func(), error) {
 	}
 	_ = os.Chmod(state, 0o700)
 
+	dial := embeddedTorDial(embeddedTorDialProxy)
+	directory.DialTCP = dial
+
 	cache := &directory.Cache{Dir: state}
 	consensus, err := loadEmbeddedConsensus(cache)
 	if err != nil {
@@ -71,6 +74,7 @@ func runEmbeddedTor() (string, func(), error) {
 
 	builder := newEmbeddedCircuitBuilder(consensus)
 	builder.guards.Dir = state
+	builder.links.Dial = dial
 	builder.links.OnSilent = func(relay link.Relay, opened time.Time) { builder.guards.Silent(relay.Identity, relay.Addr, opened) }
 	builder.links.SetParams(consensus.Params)
 
