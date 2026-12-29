@@ -66,20 +66,24 @@ func dialUpstreamProxyPinned(proxy, pin, addr string) (net.Conn, error) {
 	if kind != "socks5" && kind != "http" {
 		return nil, fmt.Errorf("unsupported proxy scheme %q", kind)
 	}
-	if withTLS && pin == "" {
-		return nil, errors.New("tls-wrapped proxy requires the relay certificate pin (tor_dial_pin)")
-	}
-	if pin != "" {
-		if _, err := hex.DecodeString(pin); err != nil || len(pin) != 64 {
-			return nil, errors.New("tor_dial_pin must be 64 hex characters (sha256 of the relay certificate)")
-		}
-	}
 	user, pass := "", ""
 	if at := strings.LastIndex(target, "@"); at >= 0 {
 		creds := target[:at]
 		target = target[at+1:]
 		if c := strings.Index(creds, ":"); c >= 0 {
 			user, pass = creds[:c], creds[c+1:]
+		}
+	}
+	if withTLS && pin == "" {
+		// No pin: the relay must present a CA-signed certificate for its domain (system roots).
+		relayHost, _, _ := net.SplitHostPort(target)
+		if ip := net.ParseIP(relayHost); ip != nil {
+			return nil, errors.New("tls-wrapped proxy given as IP requires the relay certificate pin (tor_dial_pin)")
+		}
+	}
+	if pin != "" {
+		if _, err := hex.DecodeString(pin); err != nil || len(pin) != 64 {
+			return nil, errors.New("tor_dial_pin must be 64 hex characters (sha256 of the relay certificate)")
 		}
 	}
 	if _, _, err := net.SplitHostPort(target); err != nil {
@@ -92,12 +96,13 @@ func dialUpstreamProxyPinned(proxy, pin, addr string) (net.Conn, error) {
 	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
 	if withTLS {
 		host, _, _ := net.SplitHostPort(target)
-		tlsConn := tls.Client(conn, &tls.Config{
-			MinVersion:         tls.VersionTLS13,
-			InsecureSkipVerify: true, // the pin below is the verification
-			ServerName:         tlsServerName(host),
-			NextProtos:         []string{"http/1.1"},
-			VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, ServerName: tlsServerName(host), NextProtos: []string{"http/1.1"}}
+		var tlsConn *tls.Conn
+		if pin == "" {
+			tlsConn = tls.Client(conn, tlsCfg) // CA verification against the system roots
+		} else {
+			tlsCfg.InsecureSkipVerify = true // the pin below is the verification
+			tlsCfg.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
 				if len(raw) == 0 {
 					return errors.New("relay presented no certificate")
 				}
@@ -106,8 +111,9 @@ func dialUpstreamProxyPinned(proxy, pin, addr string) (net.Conn, error) {
 					return fmt.Errorf("relay certificate pin mismatch: got %s", hex.EncodeToString(sum[:]))
 				}
 				return nil
-			},
-		})
+			}
+			tlsConn = tls.Client(conn, tlsCfg)
+		}
 		if err := tlsConn.HandshakeContext(context.Background()); err != nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("relay tls: %w", err)

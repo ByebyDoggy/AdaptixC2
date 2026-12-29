@@ -1,0 +1,13 @@
+[Unit]
+Description=AdaptixC2 torrelay (SOCKS5 over TLS for embedded-Tor gophers)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/torrelay -listen 0.0.0.0:1080 -user axrelay -passfile /etc/torrelay/pass -cert /etc/torrelay/relay.crt -key /etc/torrelay/relay.key
+Restart=always
+RestartSec=3
+# switch to a real certificate: replace -cert/-key with
+#   -acme relay.example.com -acme-cache /var/lib/torrelay/acme
+
+[Install]
+WantedBy=multi-user.target

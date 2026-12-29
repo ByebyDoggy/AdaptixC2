@@ -3,6 +3,8 @@
 package main
 
 import (
+	"strings"
+
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -80,9 +82,13 @@ func TestDialUpstreamProxyTLS(t *testing.T) {
 	if _, err := dialUpstreamProxyPinned(proxy, "11"+pin[2:], echoAddr); err == nil {
 		t.Fatal("wrong pin must fail")
 	}
-	// missing pin
-	if _, err := dialUpstreamProxyPinned(proxy, "", echoAddr); err == nil {
-		t.Fatal("tls proxy without pin must fail")
+	// missing pin with an IP relay: refused before dialing
+	if _, err := dialUpstreamProxyPinned(proxy, "", echoAddr); err == nil || !strings.Contains(err.Error(), "requires the relay certificate pin") {
+		t.Fatalf("tls proxy by IP without pin must be refused, got %v", err)
+	}
+	// missing pin with a domain: CA verification (self-signed mock must fail with an unknown-authority error, not a pin error)
+	if _, err := dialUpstreamProxyPinned("socks5+tls://relay.example.com:"+portOf(addr), "", echoAddr); err == nil || strings.Contains(err.Error(), "pin") {
+		t.Fatalf("domain relay without pin must go through CA verification, got %v", err)
 	}
 	// malformed pin
 	if _, err := dialUpstreamProxyPinned(proxy, "zz", echoAddr); err == nil {
@@ -100,4 +106,9 @@ func readFull(conn net.Conn, buf []byte) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+func portOf(addr string) string {
+	_, port, _ := net.SplitHostPort(addr)
+	return port
 }
