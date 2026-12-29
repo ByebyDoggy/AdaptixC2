@@ -176,8 +176,11 @@ void AdaptixWidget::enqueueSyncPacket(const QJsonObject &jsonObj)
 
 void AdaptixWidget::processPendingSyncPackets()
 {
-    if (!pendingPacketsTimer)
+    // Re-entrancy guard: processEvents() used to run inside this loop, which could
+    // re-enter this slot from a nested timer event and dequeue the same queue twice.
+    if (!pendingPacketsTimer || drainingSyncPackets)
         return;
+    drainingSyncPackets = true;
 
     QElapsedTimer timer;
     timer.start();
@@ -193,6 +196,7 @@ void AdaptixWidget::processPendingSyncPackets()
             this->syncProcessingBatchIndex = 0;
             this->syncProcessingBatchTotal = 0;
             this->syncProcessingBatchProcessed = 0;
+            drainingSyncPackets = false;
             return;
         }
 
@@ -234,7 +238,6 @@ void AdaptixWidget::processPendingSyncPackets()
                         this->syncProcessingBatchProcessed,
                         this->syncProcessingBatchTotal
                     );
-                    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
                 }
             }
         }
@@ -246,6 +249,7 @@ void AdaptixWidget::processPendingSyncPackets()
     if (pendingPackets.isEmpty())
         pendingPacketsTimer->stop();
 
+    drainingSyncPackets = false;
     finalizeSyncIfReady();
 }
 

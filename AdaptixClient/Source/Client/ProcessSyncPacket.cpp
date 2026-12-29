@@ -622,14 +622,18 @@ void AdaptixWidget::processSyncPacket(QJsonObject jsonObj)
 
     case TYPE_AGENT_UPDATE: {
         QString agentId = jsonObj["a_id"].toString();
-        QReadLocker locker(&AgentsMapLock);
-        Agent* agent = AgentsMap.value(agentId, nullptr);
-        if (agent) {
-            auto oldData = agent->data;
+        AgentData oldData;
+        AgentData newData;
+        {
+            QReadLocker locker(&AgentsMapLock);
+            Agent* agent = AgentsMap.value(agentId, nullptr);
+            if (!agent)
+                break;
+            oldData = agent->data;
             agent->Update(jsonObj);
-            locker.unlock();
-            SessionsTableDock->UpdateAgentItem(oldData, agent);
+            newData = agent->data;   // copy under the lock: a concurrent REMOVE may delete agent afterwards
         }
+        SessionsTableDock->UpdateAgentItem(oldData, newData);
         break;
     }
 
@@ -1027,11 +1031,12 @@ void AdaptixWidget::processSyncPacket(QJsonObject jsonObj)
         if (AgentsMap.contains(pivotData.ParentAgentId) && AgentsMap.contains(pivotData.ChildAgentId)) {
             Agent* parentAgent = AgentsMap[pivotData.ParentAgentId];
             Agent* childAgent  = AgentsMap[pivotData.ChildAgentId];
+            AgentData childOld = childAgent->data;
             parentAgent->AddChild(pivotData);
             childAgent->SetParent(pivotData);
             Pivots[pivotData.PivotId] = pivotData;
             SessionsGraphDock->RelinkAgent(parentAgent, childAgent, pivotData.PivotName, this->synchronized);
-            SessionsTableDock->UpdateAgentItem(childAgent->data, childAgent);
+            SessionsTableDock->UpdateAgentItem(childOld, childAgent->data);
         }
         break;
     }
@@ -1044,10 +1049,11 @@ void AdaptixWidget::processSyncPacket(QJsonObject jsonObj)
             if (AgentsMap.contains(pivotData.ParentAgentId) && AgentsMap.contains(pivotData.ChildAgentId)) {
                 Agent* parentAgent = AgentsMap[pivotData.ParentAgentId];
                 Agent* childAgent  = AgentsMap[pivotData.ChildAgentId];
+                AgentData childOld = childAgent->data;
                 parentAgent->RemoveChild(pivotData);
                 childAgent->UnsetParent(pivotData);
                 SessionsGraphDock->UnlinkAgent(parentAgent, childAgent, this->synchronized);
-                SessionsTableDock->UpdateAgentItem(childAgent->data, childAgent);
+                SessionsTableDock->UpdateAgentItem(childOld, childAgent->data);
             }
         }
         break;

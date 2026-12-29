@@ -220,11 +220,11 @@ void SessionsTableWidget::AddAgentItem( Agent* newAgent )
         this->UpdateColumnsSize();
 }
 
-void SessionsTableWidget::UpdateAgentItem(const AgentData &oldDatam, const Agent* agent) const
+void SessionsTableWidget::UpdateAgentItem(const AgentData &oldData, const AgentData &newData) const
 {
-    agentsModel->update(agent->data.Id);
+    agentsModel->update(newData.Id);
 
-    if (oldDatam.Username != agent->data.Username || oldDatam.Impersonated != agent->data.Impersonated )
+    if (oldData.Username != newData.Username || oldData.Impersonated != newData.Impersonated )
         this->UpdateColumnsSize();
 }
 

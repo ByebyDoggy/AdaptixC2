@@ -331,6 +331,14 @@ void Agent::UpdateImage()
         this->imageInactive = QImage(":/graph/"+v+"/unknown_grey");
     }
 
+    // A graph version without matching resources must not leave null images for GraphItem.
+    if (this->imageActive.isNull())
+        this->imageActive = QImage(":/graph/v1/unknown_blue");
+    if (this->imageInactive.isNull())
+        this->imageInactive = QImage(":/graph/v1/unknown_grey");
+    if (this->iconOs.isNull())
+        this->iconOs = QIcon(":/icons/os_linux_blue");
+
     if (this->data.Mark == "")
         this->graphImage = this->imageActive;
     else

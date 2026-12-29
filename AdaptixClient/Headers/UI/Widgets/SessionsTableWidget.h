@@ -475,7 +475,7 @@ public:
     void SetUpdatesEnabled(const bool enabled);
 
     void AddAgentItem(Agent* newAgent);
-    void UpdateAgentItem(const AgentData &oldDatam, const Agent* agent) const;
+    void UpdateAgentItem(const AgentData &oldData, const AgentData &newData) const;
     void RemoveAgentItem(const QString &agentId) const;
 
     void UpdateColumnsVisible() const;

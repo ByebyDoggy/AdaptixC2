@@ -12,6 +12,7 @@
 #include <QReadWriteLock>
 #include <QElapsedTimer>
 #include <QListWidget>
+#include <QPointer>
 #include <QDialog>
 #include <functional>
 
@@ -104,9 +105,10 @@ Q_OBJECT
     int               syncProcessingBatchProcessed = 0;
     QElapsedTimer     syncProcessingUiTimer;
     AuthProfile*      profile          = nullptr;
-    DialogSyncPacket* dialogSyncPacket = nullptr;
+    QPointer<DialogSyncPacket> dialogSyncPacket;   // auto-nulls when the sync dialog is deleted
 
     QQueue<QJsonObject> pendingPackets;
+    bool                drainingSyncPackets = false;   // re-entrancy guard for processPendingSyncPackets()
     QTimer*             pendingPacketsTimer = nullptr;
 
     void createUI();
