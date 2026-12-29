@@ -268,6 +268,8 @@ type GenerateConfig struct {
 	// TorDialProxy: upstream proxy for the embedded client (socks5://[user:pass@]host:port or
 	// http://host:port), e.g. a relay node abroad when the target cannot reach Tor directly.
 	TorDialProxy     string `json:"tor_dial_proxy"`
+	// TorDialPin: sha256 (hex) of the TLS relay certificate (required for socks5+tls:// / http+tls://).
+	TorDialPin       string `json:"tor_dial_pin"`
 }
 
 var SrcPath = "src_gopher"
@@ -382,6 +384,7 @@ func (p *PluginAgent) GenerateProfiles(profile adaptix.BuildProfile) ([][]byte, 
 				TorSocksPort: torPort,
 				TorEmbedded:  generateConfig.TorEmbedded,
 				TorDialProxy: generateConfig.TorDialProxy,
+				TorDialPin:   generateConfig.TorDialPin,
 			}
 			profileData, _ = msgpack.Marshal(profile)
 

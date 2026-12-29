@@ -31,7 +31,11 @@ func configureEmbeddedTor(p *utils.Profile) {
 	}
 	p.TorSocksHost, p.TorSocksPort = host, port
 	embeddedTorDialProxy = p.TorDialProxy
+	embeddedTorDialPin = p.TorDialPin
 }
 
 // embeddedTorDialProxy is the upstream proxy for the embedded client (set before it starts).
 var embeddedTorDialProxy string
+
+// embeddedTorDialPin is the SHA-256 (hex) of the TLS relay certificate.
+var embeddedTorDialPin string

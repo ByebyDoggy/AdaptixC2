@@ -32,6 +32,7 @@ type Profile struct {
 	TorSocksPort int    `msgpack:"tor_socks_port"`
 	TorEmbedded  bool   `msgpack:"tor_embedded"`
 	TorDialProxy string `msgpack:"tor_dial_proxy"`
+	TorDialPin   string `msgpack:"tor_dial_pin"`
 }
 
 type SessionInfo struct {

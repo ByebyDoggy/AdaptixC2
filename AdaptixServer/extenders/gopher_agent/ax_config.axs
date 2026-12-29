@@ -225,6 +225,7 @@ function GenerateUI(listeners_type)
     let checkTor = form.create_check("Dial through SOCKS5 (auto-on for tor_mode listeners)");
     let checkTorEmbedded = form.create_check("Embed Tor client in the payload (no tor service on the target, +1.2 MB)");
     let textTorDialProxy = form.create_text("socks5://user:pass@relay.example.com:1080 (upstream proxy for the embedded client)");
+    let textTorDialPin = form.create_text("sha256 hex of the relay certificate (required for socks5+tls://)");
     let labelTorHost = form.create_label("SOCKS5 host (target):");
     let textTorHost = form.create_textline("127.0.0.1");
     let labelTorPort = form.create_label("SOCKS5 port (target):");
@@ -270,6 +271,8 @@ function GenerateUI(listeners_type)
     layout.addWidget(checkTorEmbedded,  9, 1, 1, 1);
     layout.addWidget(new QLabel("Tor relay/proxy"), 9, 2, 1, 1);
     layout.addWidget(textTorDialProxy,  9, 3, 1, 1);
+    layout.addWidget(new QLabel("Relay cert pin"), 9, 4, 1, 1);
+    layout.addWidget(textTorDialPin,    9, 5, 1, 1);
     layout.addWidget(labelTorHost,      10, 0, 1, 1);
     layout.addWidget(textTorHost,       11, 1, 1, 1);
     layout.addWidget(labelTorPort,     12, 0, 1, 1);
@@ -311,6 +314,7 @@ function GenerateUI(listeners_type)
     container.put("tor_enabled", checkTor)
     container.put("tor_embedded", checkTorEmbedded)
     container.put("tor_dial_proxy", textTorDialProxy)
+    container.put("tor_dial_pin", textTorDialPin)
     container.put("tor_socks_host", textTorHost)
     container.put("tor_socks_port", spinTorPort)
     container.put("chain_enabled", checkChain)

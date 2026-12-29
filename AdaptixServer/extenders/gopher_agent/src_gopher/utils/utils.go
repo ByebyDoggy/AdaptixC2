@@ -97,6 +97,8 @@ type Profile struct {
 	// TorDialProxy: upstream proxy ("socks5://host:port" or "http://host:port", optional
 	// user:pass@) used for every connection of the embedded Tor client (bootstrap + relays).
 	TorDialProxy string `msgpack:"tor_dial_proxy"`
+	// TorDialPin: sha256 (hex) of the TLS relay certificate for socks5+tls/http+tls proxies.
+	TorDialPin string `msgpack:"tor_dial_pin"`
 }
 
 type SessionInfo struct {

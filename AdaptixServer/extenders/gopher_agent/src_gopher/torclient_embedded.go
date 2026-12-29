@@ -63,7 +63,7 @@ func runEmbeddedTor() (string, func(), error) {
 	}
 	_ = os.Chmod(state, 0o700)
 
-	dial := embeddedTorDial(embeddedTorDialProxy)
+	dial := embeddedTorDialPinned(embeddedTorDialProxy, embeddedTorDialPin)
 	directory.DialTCP = dial
 
 	cache := &directory.Cache{Dir: state}
