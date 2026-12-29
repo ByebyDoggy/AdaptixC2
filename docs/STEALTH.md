@@ -121,7 +121,15 @@ embedded client (directory bootstrap **and** relay links) can go through
 plain SOCKS5 relay in HK connects but the Tor TLS handshake is torn down within seconds
 (`first record does not look like a TLS handshake`) — the GFW fingerprints Tor TLS inside the
 plaintext tunnel. A plaintext relay is therefore **not** enough from CN; the relay leg needs
-its own TLS/obfuscation wrapper (`socks5+tls`, see below).
+its own TLS/obfuscation wrapper.
+
+**TLS-wrapped relay (`socks5+tls://`)** — the relay runs SOCKS5 inside TLS 1.3 (e.g. gost
+`-L=socks5+tls://user:pass@:1080?cert=...&key=...`); the payload sets `tor_dial_proxy` to
+`socks5+tls://user:pass@host:port` and `tor_dial_pin` to the SHA-256 (hex) of the relay
+certificate's DER (`openssl x509 -in relay.crt -outform DER | sha256sum`). The gopher dials the
+relay, verifies the pin, then speaks SOCKS5 inside; for the network this is one ordinary
+HTTPS-looking connection. Measured from Shanghai: bootstrap through the HK relay succeeds
+(`consensus OK in 17s`) and the gopher checks in through the onion service within ~45 s.
 
 Limits: the embedded client bootstraps **directly** to the directory authorities (tor-go has no
 upstream-proxy hook for the bootstrap yet), so it suits targets that can reach the Tor network.
