@@ -34,3 +34,17 @@ func TestConfigureEmbeddedTor(t *testing.T) {
 		t.Fatalf("failed start must keep the profile settings: %+v", p)
 	}
 }
+
+func TestConfigureEmbeddedTorSetsDialerBeforeStart(t *testing.T) {
+	orig := startEmbeddedTor
+	t.Cleanup(func() { startEmbeddedTor = orig })
+	var seenProxy, seenPin string
+	startEmbeddedTor = func() (string, error) {
+		seenProxy, seenPin = embeddedTorDialProxy, embeddedTorDialPin // must already be set when the client starts
+		return "127.0.0.1:19051", nil
+	}
+	configureEmbeddedTor(&utils.Profile{TorEmbedded: true, TorDialProxy: "socks5+tls://u:p@10.0.0.1:1080", TorDialPin: "ab"})
+	if seenProxy != "socks5+tls://u:p@10.0.0.1:1080" || seenPin != "ab" {
+		t.Fatalf("dialer not configured before start: proxy=%q pin=%q", seenProxy, seenPin)
+	}
+}

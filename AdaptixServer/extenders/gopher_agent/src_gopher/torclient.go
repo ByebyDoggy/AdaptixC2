@@ -14,6 +14,9 @@ func configureEmbeddedTor(p *utils.Profile) {
 	if p == nil || !p.TorEmbedded {
 		return
 	}
+	// The upstream proxy/pin must be in place before the client starts (it is started once).
+	embeddedTorDialProxy = p.TorDialProxy
+	embeddedTorDialPin = p.TorDialPin
 	addr, err := startEmbeddedTor()
 	if err != nil {
 		return
@@ -30,8 +33,6 @@ func configureEmbeddedTor(p *utils.Profile) {
 		port = port*10 + int(c-'0')
 	}
 	p.TorSocksHost, p.TorSocksPort = host, port
-	embeddedTorDialProxy = p.TorDialProxy
-	embeddedTorDialPin = p.TorDialPin
 }
 
 // embeddedTorDialProxy is the upstream proxy for the embedded client (set before it starts).
