@@ -72,7 +72,7 @@ DialogChain::~DialogChain() = default;
 void DialogChain::createUI()
 {
     this->setWindowTitle("Global configuration");
-    this->resize(760, 520);
+    this->resize(760, 600);
     this->setProperty("Main", "base");
 
     auto* title = new QLabel("Reusable defaults: on-chain callback resolver and Tor transport. Forms and builds use these values unless overridden per listener or payload.", this);
@@ -105,6 +105,10 @@ void DialogChain::createUI()
     torSocksPortSpin->setSpecialValueText("default (9050)");
     torProxyEdit = new QLineEdit(this);
     torProxyEdit->setPlaceholderText("host:port of the HTTP CONNECT proxy tor must use on this server (e.g. 127.0.0.1:7899)");
+    torRelayEdit = new QLineEdit(this);
+    torRelayEdit->setPlaceholderText("socks5+tls://user:pass@relay.example.com:1080 (IP or domain; default for embedded-Tor gophers)");
+    torRelayPinEdit = new QLineEdit(this);
+    torRelayPinEdit->setPlaceholderText("sha256 of the relay certificate (only for self-signed relays; leave empty with a CA certificate + domain)");
     pollSpin->setValue(60);
     pollSpin->setSuffix(" s");
 
@@ -151,6 +155,8 @@ void DialogChain::createUI()
     addRow("SOCKS5 host on targets", torSocksHostEdit);
     addRow("SOCKS5 port on targets", torSocksPortSpin);
     addRow("Tor proxy on this server", torProxyEdit);
+    addRow("Relay for embedded Tor", torRelayEdit);
+    addRow("Relay certificate pin", torRelayPinEdit);
 
     layout->addWidget(statusLabel, row, 0, 1, 2);
     row++;
@@ -194,6 +200,8 @@ void DialogChain::applyConfig(const QJsonObject &config)
     torSocksHostEdit->setText(config.value("tor_socks_host").toString());
     torSocksPortSpin->setValue(qBound(0, config.value("tor_socks_port").toInt(0), 65535));
     torProxyEdit->setText(config.value("tor_proxy").toString());
+    torRelayEdit->setText(config.value("tor_relay").toString());
+    torRelayPinEdit->setText(config.value("tor_relay_pin").toString());
 }
 
 QJsonObject DialogChain::currentConfig() const
@@ -208,6 +216,8 @@ QJsonObject DialogChain::currentConfig() const
     cfg["tor_socks_host"] = torSocksHostEdit->text().trimmed();
     cfg["tor_socks_port"] = torSocksPortSpin->value();
     cfg["tor_proxy"]      = torProxyEdit->text().trimmed();
+    cfg["tor_relay"]      = torRelayEdit->text().trimmed();
+    cfg["tor_relay_pin"]  = torRelayPinEdit->text().trimmed().toLower();
     return cfg;
 }
 

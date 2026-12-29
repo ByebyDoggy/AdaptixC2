@@ -20,6 +20,8 @@ Q_OBJECT
     QLineEdit*   torSocksHostEdit = nullptr;
     QSpinBox*    torSocksPortSpin = nullptr;
     QLineEdit*   torProxyEdit     = nullptr;
+    QLineEdit*   torRelayEdit     = nullptr;
+    QLineEdit*   torRelayPinEdit  = nullptr;
 
     QLabel*      statusLabel  = nullptr;
 
