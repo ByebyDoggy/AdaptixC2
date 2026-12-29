@@ -85,6 +85,22 @@ environment variable `ETH_OWNER_KEY` (put it in `/opt/adaptix-mcp/mcp.env`, chmo
 wallet. `ETH_RPC_URLS` (comma separated) overrides the default public Sepolia RPCs.
 The Hardhat scripts and `chainctl` CLI use the same `ETH_OWNER_KEY` variable.
 
+## 2b. Global configuration (reusable defaults)
+
+The teamserver keeps one global config file, `data/chain.json` (GUI: **Settings → Global
+configuration**, API: `POST /chain/config/get|set`, MCP: `global_config_get` /
+`global_config_set`). It holds the on-chain resolver defaults (`enabled`, `domain`, `rpc`,
+`chain_id`, `contract`, `poll_seconds`) and the reusable Tor defaults:
+
+| key | used by | when |
+|---|---|---|
+| `tor_socks_host`, `tor_socks_port` | gopher payload builds | whenever the payload config omits them (GUI fields, API, MCP) |
+| `tor_proxy` | `GopherTCP` / `KharonHTTP` listeners in `tor_mode=managed` | whenever the listener config leaves `tor_proxy` empty |
+
+Rule: **global value by default, per-form override allowed** — anything set in the payload or
+listener form wins; empty/zero means "use the global value", and if the global value is also
+unset the builders fall back to their built-in defaults (`127.0.0.1:9050`, direct Internet).
+
 ## 3. Kharon malleable HTTP listener
 
 `extenders/listener_kharon_http` and `extenders/agent_kharon` are vendored from
