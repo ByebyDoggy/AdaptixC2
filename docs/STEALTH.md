@@ -101,6 +101,26 @@ Rule: **global value by default, per-form override allowed** — anything set in
 listener form wins; empty/zero means "use the global value", and if the global value is also
 unset the builders fall back to their built-in defaults (`127.0.0.1:9050`, direct Internet).
 
+## 2c. Embedded Tor client in the gopher (`tor_embedded`)
+
+Payload option **Embed Tor client in the payload** (`"tor_embedded": true`, +1.2 MB): the gopher
+carries a pure-Go Tor client ([cvsouth/tor-go](https://github.com/cvsouth/tor-go), MIT) and
+starts it in-process at run-time — entry guards, link pinning, signed/fresh consensus,
+circuit pool, onion introduction/rendezvous and a loopback SOCKS5 server on a random port.
+The gopher's existing SOCKS5 dial path is pointed at it, so `.onion` callbacks need **no tor
+service, no SOCKS proxy and no extra binary on the target**. `tor_socks_host/port` are ignored
+in this mode; `tor_enabled` still forces *all* callbacks through Tor. Builds with
+`-tags embedded_tor`; tor-go needs Go ≥ 1.26 so the builder sets `GOTOOLCHAIN=auto` (first build
+downloads the toolchain via `GOPROXY`).
+
+Limits: the embedded client bootstraps **directly** to the directory authorities (tor-go has no
+upstream-proxy hook for the bootstrap yet), so it suits targets that can reach the Tor network.
+CN-side targets keep using the relay/SOCKS path (`tor_socks_host` → relay) or a local proxy until
+bridges (`pt`/`bridge` packages + lyrebird) are wired.
+
+Verified: a Windows gopher generated on the Shanghai teamserver for listener `tor1` ran on a
+clean machine and checked in through the onion service (agent `0863d9ed`).
+
 ## 3. Kharon malleable HTTP listener
 
 `extenders/listener_kharon_http` and `extenders/agent_kharon` are vendored from
