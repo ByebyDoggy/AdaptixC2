@@ -262,6 +262,9 @@ type GenerateConfig struct {
 	TorEnabled       bool   `json:"tor_enabled"`
 	TorSocksHost     string `json:"tor_socks_host"`
 	TorSocksPort     int    `json:"tor_socks_port"`
+	// TorEmbedded builds the payload with the in-process Tor client (tor-go): no tor service
+	// or extra binary on the target. Adds ~1.2 MB to the payload.
+	TorEmbedded      bool   `json:"tor_embedded"`
 }
 
 var SrcPath = "src_gopher"
@@ -374,6 +377,7 @@ func (p *PluginAgent) GenerateProfiles(profile adaptix.BuildProfile) ([][]byte, 
 				TorEnabled:   generateConfig.TorEnabled || torFromListener,
 				TorSocksHost: torHost,
 				TorSocksPort: torPort,
+				TorEmbedded:  generateConfig.TorEmbedded,
 			}
 			profileData, _ = msgpack.Marshal(profile)
 
@@ -465,7 +469,12 @@ func (p *PluginAgent) BuildPayload(profile adaptix.BuildProfile, agentProfiles [
 		return nil, "", err
 	}
 
-	cmdBuild := fmt.Sprintf("GOWORK=off CGO_ENABLED=0 GOOS=%s GOARCH=%s go build -trimpath -ldflags=\"%s\" -o %s", GoOs, GoArch, LdFlags, buildPath)
+	buildTags := ""
+	if generateConfig.TorEmbedded {
+		// tor-go needs a newer Go than the teamserver toolchain; GOTOOLCHAIN=auto fetches it via GOPROXY.
+		buildTags = " -tags embedded_tor"
+	}
+	cmdBuild := fmt.Sprintf("GOWORK=off GOTOOLCHAIN=auto CGO_ENABLED=0 GOOS=%s GOARCH=%s go build%s -trimpath -ldflags=\"%s\" -o %s", GoOs, GoArch, buildTags, LdFlags, buildPath)
 	if generateConfig.Os == "windows" && generateConfig.Win7support {
 		_, err := os.Stat("/usr/lib/go-win7/go")
 		if os.IsNotExist(err) {

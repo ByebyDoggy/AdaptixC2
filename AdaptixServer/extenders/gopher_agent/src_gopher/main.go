@@ -116,6 +116,7 @@ func main() {
 	profileIndex = 0
 	profile = profiles[profileIndex]
 	encKey = encKeys[profileIndex]
+	configureEmbeddedTor(&profile)
 
 	var resolver *chainResolver
 	if profile.ChainEnabled && profile.ChainRPC != "" && profile.ChainContract != "" {
@@ -153,6 +154,7 @@ func main() {
 				addrIndex = 0
 				profileIndex = (profileIndex + 1) % len(profiles)
 				profile = profiles[profileIndex]
+				configureEmbeddedTor(&profile)
 				encKey = encKeys[profileIndex]
 				initData, _ = msgpack.Marshal(utils.InitPack{Id: uint(AgentId), Type: profile.Type, Data: sessionInfo})
 				initMsg, _ = msgpack.Marshal(utils.StartMsg{Type: utils.INIT_PACK, Data: initData})

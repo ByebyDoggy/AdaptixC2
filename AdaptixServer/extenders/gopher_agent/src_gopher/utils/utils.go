@@ -91,6 +91,9 @@ type Profile struct {
 	TorEnabled   bool   `msgpack:"tor_enabled"`
 	TorSocksHost string `msgpack:"tor_socks_host"`
 	TorSocksPort int    `msgpack:"tor_socks_port"`
+	// TorEmbedded: the payload carries an in-process Tor client (tor-go); the SOCKS5 settings
+	// are filled in at start-up from it, so the target needs no tor service.
+	TorEmbedded bool `msgpack:"tor_embedded"`
 }
 
 type SessionInfo struct {

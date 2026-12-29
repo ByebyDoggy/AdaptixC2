@@ -84,3 +84,29 @@ func TestGenerateProfilesTorDefaultsWhenDisabled(t *testing.T) {
 		t.Fatalf("tor defaults wrong: %+v", p)
 	}
 }
+
+func TestGenerateProfilesTorEmbeddedFlag(t *testing.T) {
+	AgentWatermark = "904e5493"
+	listener := map[string]any{"protocol": "tcp", "encrypt_key": "00112233445566778899aabbccddeeff",
+		"callback_addresses": "abc.onion:4444", "tcp_banner": "", "ssl": false, "tor": true}
+	agent := map[string]any{"os": "linux", "arch": "amd64", "reconn_timeout": "5s", "reconn_count": 10, "tor_embedded": true}
+	lp, _ := json.Marshal(listener)
+	ac, _ := json.Marshal(agent)
+	profiles, err := (&PluginAgent{}).GenerateProfiles(adaptix.BuildProfile{AgentConfig: string(ac),
+		ListenerProfiles: []adaptix.TransportProfile{{Watermark: AgentWatermark, Profile: lp}}})
+	if err != nil || len(profiles) != 1 {
+		t.Fatalf("GenerateProfiles: %v", err)
+	}
+	raw := decodeProfileString(string(profiles[0]))
+	dec, err := (&ExtenderAgent{}).Decrypt(raw[16:], raw[:16])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Profile
+	if err := msgpack.Unmarshal(dec, &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.TorEmbedded || !p.TorEnabled {
+		t.Fatalf("tor_embedded must reach the profile: %+v", p)
+	}
+}

@@ -223,6 +223,7 @@ function GenerateUI(listeners_type)
 
     let labelTor = form.create_label("Tor / SOCKS5 (target side):");
     let checkTor = form.create_check("Dial through SOCKS5 (auto-on for tor_mode listeners)");
+    let checkTorEmbedded = form.create_check("Embed Tor client in the payload (no tor service on the target, +1.2 MB)");
     let labelTorHost = form.create_label("SOCKS5 host (target):");
     let textTorHost = form.create_textline("127.0.0.1");
     let labelTorPort = form.create_label("SOCKS5 port (target):");
@@ -265,21 +266,22 @@ function GenerateUI(listeners_type)
     layout.addWidget(hline2,            7, 0, 1, 2);
     layout.addWidget(labelTor,          8, 0, 1, 1);
     layout.addWidget(checkTor,          8, 1, 1, 1);
-    layout.addWidget(labelTorHost,      9, 0, 1, 1);
-    layout.addWidget(textTorHost,       9, 1, 1, 1);
-    layout.addWidget(labelTorPort,     10, 0, 1, 1);
-    layout.addWidget(spinTorPort,      10, 1, 1, 1);
-    layout.addWidget(hline3,           11, 0, 1, 2);
-    layout.addWidget(labelChain,       12, 0, 1, 1);
-    layout.addWidget(checkChain,       12, 1, 1, 1);
-    layout.addWidget(labelChainRpc,    13, 0, 1, 1);
-    layout.addWidget(textChainRpc,     13, 1, 1, 1);
-    layout.addWidget(labelChainId,     14, 0, 1, 1);
-    layout.addWidget(spinChainId,      14, 1, 1, 1);
-    layout.addWidget(labelChainContract, 15, 0, 1, 1);
-    layout.addWidget(textChainContract,  15, 1, 1, 1);
-    layout.addWidget(labelChainPoll,   16, 0, 1, 1);
-    layout.addWidget(spinChainPoll,    16, 1, 1, 1);
+    layout.addWidget(checkTorEmbedded,  9, 1, 1, 1);
+    layout.addWidget(labelTorHost,      10, 0, 1, 1);
+    layout.addWidget(textTorHost,       11, 1, 1, 1);
+    layout.addWidget(labelTorPort,     12, 0, 1, 1);
+    layout.addWidget(spinTorPort,      13, 1, 1, 1);
+    layout.addWidget(hline3,           14, 0, 1, 2);
+    layout.addWidget(labelChain,       15, 0, 1, 1);
+    layout.addWidget(checkChain,       16, 1, 1, 1);
+    layout.addWidget(labelChainRpc,    17, 0, 1, 1);
+    layout.addWidget(textChainRpc,     18, 1, 1, 1);
+    layout.addWidget(labelChainId,     19, 0, 1, 1);
+    layout.addWidget(spinChainId,      20, 1, 1, 1);
+    layout.addWidget(labelChainContract, 21, 0, 1, 1);
+    layout.addWidget(textChainContract,  22, 1, 1, 1);
+    layout.addWidget(labelChainPoll,   23, 0, 1, 1);
+    layout.addWidget(spinChainPoll,    24, 1, 1, 1);
 
     form.connect(comboOS, "currentTextChanged", function(text) {
         if(text == "windows") {
@@ -304,6 +306,7 @@ function GenerateUI(listeners_type)
     container.put("reconn_count", spinReconnCount)
     container.put("win7_support", checkWin7)
     container.put("tor_enabled", checkTor)
+    container.put("tor_embedded", checkTorEmbedded)
     container.put("tor_socks_host", textTorHost)
     container.put("tor_socks_port", spinTorPort)
     container.put("chain_enabled", checkChain)
@@ -318,7 +321,7 @@ function GenerateUI(listeners_type)
     return {
         ui_panel: panel,
         ui_container: container,
-        ui_height: 760,
+        ui_height: 800,
         ui_width: 550
     }
 }
